@@ -6,6 +6,7 @@ const ModalCetakSurat = lazy(() => import('./components/ModalCetakSurat'));
 const ProfilDesa = lazy(() => import('./components/ProfilDesa'));
 const ModalPersetujuanLurah = lazy(() => import('./components/ModalPersetujuanLurah'));
 const AccessibilityPanel = lazy(() => import('./components/AccessibilityPanel'));
+const LiveSuratDinasPreview = lazy(() => import('./components/LiveSuratDinasPreview'));
 
 const Ctx = createContext();
 const useAuth = () => useContext(Ctx);
@@ -4755,6 +4756,8 @@ function SuratMasuk() {
     perihal: '',
     isi_surat: '',
   });
+  const [activeBalasField, setActiveBalasField] = useState(null);
+  const [showBalasPreview, setShowBalasPreview] = useState(true);
 
   const [loading, setLoading] = useState(false);
   const [m, setM] = useState();
@@ -5216,36 +5219,84 @@ function SuratMasuk() {
               {/* Form Pembuatan Surat Balasan */}
               {['petugas', 'lurah'].includes(user?.role) && (
                 <form onSubmit={handleKirimBalasan} className="space-y-3 bg-white p-3.5 rounded-lg border border-emerald-200">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-emerald-800 block">
-                      Buat & Terbitkan Surat Balasan Resmi
-                    </span>
-                    <span className="text-[10px] text-slate-400">Format Dinas Resmi Ber-KOP Kelurahan Suka Maju</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-bold text-emerald-800 block">
+                        Buat & Terbitkan Surat Balasan Resmi
+                      </span>
+                      <span className="text-[10px] text-slate-400">Format Dinas Resmi Ber-KOP Kelurahan Suka Maju</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowBalasPreview((v) => !v)}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded border border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100"
+                    >
+                      {showBalasPreview ? '🙈 Sembunyikan Live Preview' : '👁️ Tampilkan Live Preview'}
+                    </button>
                   </div>
 
-                  <Field l="Perihal Surat Balasan" req>
-                    <input
-                      className="inp text-xs"
-                      required
-                      value={balasForm.perihal}
-                      onChange={(e) => setBalasForm({ ...balasForm, perihal: e.target.value })}
-                    />
-                  </Field>
+                  <div className={showBalasPreview ? 'grid lg:grid-cols-12 gap-4 items-start' : 'space-y-3'}>
+                    <div className={showBalasPreview ? 'lg:col-span-5 space-y-3' : 'space-y-3'}>
+                      <Field l="Kepada / Penerima (Otomatis dari Pengirim)">
+                        <input
+                          className="inp text-xs bg-slate-50 text-slate-600"
+                          value={selectedSurat?.pengirim || ''}
+                          readOnly
+                        />
+                      </Field>
 
-                  <Field l="Isi Redaksi Surat Balasan Resmi" req>
-                    <textarea
-                      className="inp text-xs"
-                      rows={4}
-                      required
-                      placeholder="Tuliskan isi kalimat jawaban/tanggapan resmi dari Kelurahan Suka Maju..."
-                      value={balasForm.isi_surat}
-                      onChange={(e) => setBalasForm({ ...balasForm, isi_surat: e.target.value })}
-                    />
-                  </Field>
+                      <Field l="Perihal Surat Balasan" req>
+                        <input
+                          className="inp text-xs"
+                          required
+                          value={balasForm.perihal}
+                          onFocus={() => setActiveBalasField('perihal')}
+                          onBlur={() => setActiveBalasField(null)}
+                          onChange={(e) => setBalasForm({ ...balasForm, perihal: e.target.value })}
+                        />
+                      </Field>
 
-                  <button className="btn bg-emerald-700 text-white hover:bg-emerald-800 text-xs py-2 font-bold w-full" disabled={loading}>
-                    {loading ? 'Menerbitkan Dokumen PDF…' : 'Terbitkan & Arsipkan Surat Balasan Resmi (PDF)'}
-                  </button>
+                      <Field l="Isi Redaksi Surat Balasan Resmi" req>
+                        <textarea
+                          className="inp text-xs"
+                          rows={5}
+                          required
+                          placeholder="Tuliskan isi kalimat jawaban/tanggapan resmi dari Kelurahan Suka Maju..."
+                          value={balasForm.isi_surat}
+                          onFocus={() => setActiveBalasField('isi_surat')}
+                          onBlur={() => setActiveBalasField(null)}
+                          onChange={(e) => setBalasForm({ ...balasForm, isi_surat: e.target.value })}
+                        />
+                      </Field>
+
+                      <button className="btn bg-emerald-700 text-white hover:bg-emerald-800 text-xs py-2 font-bold w-full" disabled={loading}>
+                        {loading ? 'Menerbitkan Dokumen PDF…' : 'Terbitkan & Arsipkan Surat Balasan Resmi (PDF)'}
+                      </button>
+                    </div>
+
+                    {showBalasPreview && (
+                      <div className="lg:col-span-7 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-bold text-slate-700">📄 Live Preview Surat Balasan</span>
+                          {activeBalasField && (
+                            <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold">
+                              Sedang mengisi: {activeBalasField === 'perihal' ? 'Perihal' : 'Isi Surat'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="max-h-[420px] overflow-y-auto rounded-lg border border-slate-200 bg-slate-100 p-2">
+                          <Suspense fallback={<div className="p-4 text-center text-xs text-slate-400">Memuat pratinjau…</div>}>
+                            <LiveSuratDinasPreview
+                              tujuan={selectedSurat?.pengirim}
+                              perihal={balasForm.perihal}
+                              isi={balasForm.isi_surat}
+                              activeField={activeBalasField}
+                            />
+                          </Suspense>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </form>
               )}
             </div>
@@ -5267,6 +5318,31 @@ function SuratKeluar() {
   const [hapusItem, setHapusItem] = useState(null);
   const [detailSK, setDetailSK] = useState(null);
   const [loadingHapus, setLoadingHapus] = useState(false);
+  const [activeField, setActiveField] = useState(null);
+
+  const TEMPLATE_SK = [
+    {
+      label: '📋 Undangan Rapat',
+      tujuan: 'Seluruh Kepala Lingkungan (Kepling) se-Kelurahan Suka Maju',
+      perihal: 'Undangan Rapat Koordinasi Wilayah',
+      isi_surat:
+        'Dalam rangka meningkatkan koordinasi pelayanan masyarakat dan ketertiban lingkungan di wilayah Kelurahan Suka Maju, kami mengundang Bapak/Ibu untuk hadir pada:\n\nHari / Tanggal : Senin, [Isi Tanggal]\nWaktu          : 09.00 WIB s.d. selesai\nTempat         : Aula Kantor Kelurahan Suka Maju\nAcara          : Rapat Koordinasi & Evaluasi Pelayanan Warga\n\nMengingat pentingnya acara tersebut, dimohon kehadirannya tepat pada waktunya.',
+    },
+    {
+      label: '📢 Surat Edaran',
+      tujuan: 'Seluruh Warga Kelurahan Suka Maju',
+      perihal: 'Surat Edaran Kegiatan Gotong Royong & Kebersihan Lingkungan',
+      isi_surat:
+        'Sehubungan dengan upaya menjaga kebersihan lingkungan serta mencegah genangan air di wilayah Kelurahan Suka Maju, bersama ini kami menghimbau kepada seluruh warga untuk melaksanakan kegiatan gotong royong bersama di lingkungan masing-masing pada hari Minggu pukul 07.00 WIB s.d. selesai.',
+    },
+    {
+      label: '📌 Pemberitahuan',
+      tujuan: 'Camat Medan Johor',
+      perihal: 'Laporan & Pemberitahuan Kegiatan Pelayanan Administrasi',
+      isi_surat:
+        'Bersama ini kami laporkan bahwa pelaksanaan pelayanan administrasi kependudukan dan surat-menyurat di Kelurahan Suka Maju berjalan dengan tertib dan lancar melalui sistem pelayanan digital terpadu (SIPESUR).',
+    },
+  ];
 
   const handleBuatSurat = async (e) => {
     e.preventDefault();
@@ -5374,10 +5450,10 @@ function SuratKeluar() {
       {/* MODAL PRATINJAU NASKAH SURAT KELUAR */}
       {detailSK && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 overflow-y-auto">
-          <div className="card w-full max-w-2xl max-h-[92vh] overflow-y-auto p-6 bg-white space-y-4">
+          <div className="card w-full max-w-3xl max-h-[92vh] overflow-y-auto p-6 bg-white space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
-                <span className="text-xs font-bold text-slate-400">Arsip Surat Keluar Resmi</span>
+                <span className="text-xs font-bold text-slate-400">Pratinjau Arsip Surat Keluar Resmi</span>
                 <h3 className="text-base font-bold text-slate-900 leading-tight">
                   Nomor: {detailSK.nomor_surat}
                 </h3>
@@ -5391,34 +5467,27 @@ function SuratKeluar() {
               </button>
             </div>
 
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs space-y-2">
-              <div className="grid sm:grid-cols-2 gap-2">
-                <div>
-                  <span className="text-slate-400 block font-medium">Tujuan / Penerima:</span>
-                  <b className="text-slate-900 text-sm">{detailSK.tujuan}</b>
-                </div>
-                <div>
-                  <span className="text-slate-400 block font-medium">Tanggal Terbit / Ditandatangani:</span>
-                  <span>{tg(detailSK.tanggal_surat || detailSK.created_at)}</span>
-                </div>
+            {detailSK.nomor_surat_masuk && (
+              <div className="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-xs text-blue-900">
+                Balasan untuk Surat Masuk Nomor: <b>{detailSK.nomor_surat_masuk}</b>
               </div>
-              <div className="pt-2 border-t border-slate-200">
-                <span className="text-slate-400 block font-medium">Perihal Surat Dinas:</span>
-                <b className="text-slate-800">{detailSK.perihal}</b>
-              </div>
-              {detailSK.nomor_surat_masuk && (
-                <div className="pt-2 border-t border-slate-200">
-                  <span className="text-slate-400 block font-medium">Surat Masuk Terkait:</span>
-                  <span className="font-semibold text-brand-700">{detailSK.nomor_surat_masuk}</span>
-                </div>
-              )}
-            </div>
+            )}
 
-            <div className="border border-slate-200 rounded-xl p-4 bg-white">
-              <span className="text-xs font-bold text-slate-700 block mb-2">Isi Redaksi Naskah Surat Dinas:</span>
-              <p className="text-xs font-serif leading-relaxed text-slate-800 whitespace-pre-wrap p-3 bg-slate-50 rounded-lg border border-slate-100">
-                {detailSK.isi_surat}
-              </p>
+            <div className="rounded-xl bg-slate-100 p-3 border border-slate-200">
+              <Suspense fallback={<div className="p-6 text-center text-xs text-slate-400">Memuat pratinjau surat…</div>}>
+                <LiveSuratDinasPreview
+                  nomor={detailSK.nomor_surat}
+                  tujuan={detailSK.tujuan}
+                  perihal={detailSK.perihal}
+                  isi={detailSK.isi_surat}
+                  tanggal={new Date(detailSK.tanggal_surat || detailSK.created_at).toLocaleDateString('id-ID', {
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric',
+                  })}
+                  lurahNama={detailSK.penandatangan}
+                />
+              </Suspense>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
@@ -5501,8 +5570,8 @@ function SuratKeluar() {
 
       {/* MODAL PEMBUATAN SURAT DINAS / SURAT KELUAR RESMI OLEH LURAH / PETUGAS */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="card w-full max-w-xl border border-slate-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 sm:p-4 overflow-y-auto">
+          <div className="card w-full max-w-5xl max-h-[94vh] overflow-y-auto border border-slate-200 p-5">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
@@ -5510,7 +5579,7 @@ function SuratKeluar() {
                   <span>Buat Surat Dinas / Surat Keluar Resmi</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Diterbitkan dengan KOP resmi Kelurahan Suka Maju & disahkan oleh Lurah
+                  Ketik di sebelah kiri — hasil surat resmi ber-KOP langsung terlihat secara live di sebelah kanan
                 </p>
               </div>
               <button
@@ -5522,60 +5591,121 @@ function SuratKeluar() {
               </button>
             </div>
 
-            <form onSubmit={handleBuatSurat} className="space-y-3.5">
-              <Field l="Tujuan / Penerima Surat Dinas" req hint="Contoh: Seluruh Kepling se-Kelurahan Suka Maju / Camat Medan Johor / Tokoh Masyarakat">
-                <input
-                  className="inp text-xs"
-                  required
-                  placeholder="Nama instansi, pejabat, atau kelompok masyarakat penerima..."
-                  value={f.tujuan}
-                  onChange={(e) => setF({ ...f, tujuan: e.target.value })}
-                />
-              </Field>
+            <div className="grid lg:grid-cols-12 gap-5 items-start">
+              {/* KOLOM KIRI: FORM INPUT + TEMPLATE CEPAT */}
+              <form onSubmit={handleBuatSurat} className="lg:col-span-5 space-y-3.5">
+                <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+                  <div className="text-[11px] font-bold text-slate-700 mb-1.5">⚡ Template Cepat (Opsional):</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {TEMPLATE_SK.map((tpl) => (
+                      <button
+                        key={tpl.label}
+                        type="button"
+                        onClick={() => setF({ tujuan: tpl.tujuan, perihal: tpl.perihal, isi_surat: tpl.isi_surat })}
+                        className="text-[11px] px-2 py-1 rounded border border-slate-300 bg-white hover:bg-navy hover:text-white transition-colors font-medium"
+                      >
+                        {tpl.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setF({ tujuan: '', perihal: '', isi_surat: '' })}
+                      className="text-[11px] px-2 py-1 rounded border border-rose-200 text-rose-700 bg-white hover:bg-rose-50 font-medium"
+                    >
+                      Kosongkan
+                    </button>
+                  </div>
+                </div>
 
-              <Field l="Perihal Surat Dinas" req hint="Contoh: Undangan Rapat Koordinasi Wilayah / Surat Edaran Kebersihan / Surat Pemberitahuan Pelayanan">
-                <input
-                  className="inp text-xs"
-                  required
-                  placeholder="Hal / judul pokok surat dinas..."
-                  value={f.perihal}
-                  onChange={(e) => setF({ ...f, perihal: e.target.value })}
-                />
-              </Field>
+                <Field l="Tujuan / Penerima Surat Dinas" req hint="Contoh: Seluruh Kepling se-Kelurahan Suka Maju / Camat Medan Johor">
+                  <input
+                    className="inp text-xs"
+                    required
+                    placeholder="Nama instansi, pejabat, atau kelompok masyarakat penerima..."
+                    value={f.tujuan}
+                    onFocus={() => setActiveField('tujuan')}
+                    onBlur={() => setActiveField(null)}
+                    onChange={(e) => setF({ ...f, tujuan: e.target.value })}
+                  />
+                </Field>
 
-              <Field l="Isi Redaksi Naskah Surat Dinas Resmi" req hint="Tuliskan isi kalimat instruksi, pengumuman, atau keterangan resmi secara lengkap">
-                <textarea
-                  className="inp text-xs font-serif leading-relaxed"
-                  rows={6}
-                  required
-                  placeholder="Sehubungan dengan rencana pelaksanaan kegiatan gotong royong dan kebersihan lingkungan di wilayah Kelurahan Suka Maju, bersama ini kami sampaikan kepada seluruh warga..."
-                  value={f.isi_surat}
-                  onChange={(e) => setF({ ...f, isi_surat: e.target.value })}
-                />
-              </Field>
+                <Field l="Perihal Surat Dinas" req hint="Contoh: Undangan Rapat Koordinasi Wilayah / Surat Edaran Kebersihan">
+                  <input
+                    className="inp text-xs"
+                    required
+                    placeholder="Hal / judul pokok surat dinas..."
+                    value={f.perihal}
+                    onFocus={() => setActiveField('perihal')}
+                    onBlur={() => setActiveField(null)}
+                    onChange={(e) => setF({ ...f, perihal: e.target.value })}
+                  />
+                </Field>
 
-              <div className="rounded-lg bg-blue-50 border border-blue-200/80 p-3 text-[11px] text-blue-900 leading-relaxed">
-                <b>Pengesahan Otomatis:</b> Dokumen fisik PDF akan otomatis dibubuhi KOP Resmi Pemerintah Kota Medan & Kelurahan Suka Maju, Nomor Registrasi Agenda Keluar, serta blok tanda tangan resmi Lurah Suka Maju.
+                <Field l="Isi Redaksi Naskah Surat Dinas Resmi" req hint="Tuliskan isi kalimat instruksi, pengumuman, atau keterangan resmi secara lengkap">
+                  <textarea
+                    className="inp text-xs font-serif leading-relaxed"
+                    rows={7}
+                    required
+                    placeholder="Sehubungan dengan rencana pelaksanaan kegiatan gotong royong dan kebersihan lingkungan di wilayah Kelurahan Suka Maju, bersama ini kami sampaikan kepada seluruh warga..."
+                    value={f.isi_surat}
+                    onFocus={() => setActiveField('isi_surat')}
+                    onBlur={() => setActiveField(null)}
+                    onChange={(e) => setF({ ...f, isi_surat: e.target.value })}
+                  />
+                </Field>
+
+                <div className="rounded-lg bg-blue-50 border border-blue-200/80 p-3 text-[11px] text-blue-900 leading-relaxed">
+                  <b>Pengesahan Otomatis:</b> Dokumen fisik PDF akan otomatis dibubuhi KOP Resmi, Nomor Registrasi Agenda Keluar, serta tanda tangan resmi Lurah.
+                </div>
+
+                <Msg m={m} />
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    className="btn btn-o text-xs"
+                    onClick={() => setShowModal(false)}
+                  >
+                    Batal
+                  </button>
+                  <button
+                    className="btn btn-p text-xs font-bold py-2.5 px-4"
+                    disabled={loading}
+                  >
+                    {loading ? 'Menerbitkan Dokumen PDF…' : '✓ Terbitkan & Tandatangani Surat Dinas'}
+                  </button>
+                </div>
+              </form>
+
+              {/* KOLOM KANAN: LIVE PREVIEW SURAT DINAS */}
+              <div className="lg:col-span-7 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 border border-slate-200 rounded-lg px-3 py-2">
+                  <span className="text-xs font-bold text-[#1a3a5c]">
+                    👁️ Live Preview Surat Dinas (Format A4)
+                  </span>
+                  {activeField ? (
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold border border-amber-300">
+                      Sedang mengisi: {activeField === 'tujuan' ? 'Kepada / Tujuan' : activeField === 'perihal' ? 'Perihal Surat' : 'Isi Redaksi Surat'}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-slate-500">
+                      Klik kolom di kiri untuk menyorot bagian surat
+                    </span>
+                  )}
+                </div>
+
+                <div className="bg-slate-200/70 p-2.5 sm:p-3 rounded-xl border border-slate-300 max-h-[70vh] overflow-y-auto">
+                  <Suspense fallback={<div className="p-8 text-center text-xs text-slate-500">Memuat pratinjau surat…</div>}>
+                    <LiveSuratDinasPreview
+                      tujuan={f.tujuan}
+                      perihal={f.perihal}
+                      isi={f.isi_surat}
+                      activeField={activeField}
+                    />
+                  </Suspense>
+                </div>
               </div>
-
-              <Msg m={m} />
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  className="btn btn-o text-xs"
-                  onClick={() => setShowModal(false)}
-                >
-                  Batal
-                </button>
-                <button
-                  className="btn btn-p text-xs font-bold py-2.5 px-4"
-                  disabled={loading}
-                >
-                  {loading ? 'Menerbitkan Dokumen PDF…' : '✓ Terbitkan & Tandatangani Surat Dinas'}
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
         </div>
       )}
