@@ -85,7 +85,16 @@ export default function FaceVerification({
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const loopRef = useRef(null);
-  const blinkStateRef = useRef({ closed: false, blinked: false });
+  const runningRef = useRef(false);
+  const blinkStateRef = useRef({
+    closed: false,
+    blinked: false,
+    baselineEar: 0,
+    minEar: 1,
+    initNoseX: null,
+    initMouthW: null,
+    frames: 0,
+  });
 
   const [camActive, setCamActive] = useState(false);
   const [camError, setCamError] = useState('');
@@ -115,8 +124,9 @@ export default function FaceVerification({
   }, []);
 
   const stopCamera = useCallback(() => {
+    runningRef.current = false;
     if (loopRef.current) {
-      clearInterval(loopRef.current);
+      clearTimeout(loopRef.current);
       loopRef.current = null;
     }
     if (streamRef.current) {
@@ -229,12 +239,20 @@ export default function FaceVerification({
     [capturing, ktpDesc, ktpUrl, onComplete, stopCamera]
   );
 
-  // Buka kamera & jalankan loop deteksi wajah + kedipan (EAR)
+  // Buka kamera & jalankan loop deteksi wajah + liveness adaptif (kedipan / gerak ringan)
   const startCamera = async () => {
     setCamError('');
     setFaceDetected(false);
     setLivenessOk(false);
-    blinkStateRef.current = { closed: false, blinked: false };
+    blinkStateRef.current = {
+      closed: false,
+      blinked: false,
+      baselineEar: 0,
+      minEar: 1,
+      initNoseX: null,
+      initMouthW: null,
+      frames: 0,
+    };
 
     if (!navigator.mediaDevices?.getUserMedia) {
       return setCamError('Browser atau perangkat Anda tidak mendukung akses kamera.');
@@ -245,6 +263,7 @@ export default function FaceVerification({
         audio: false,
       });
       streamRef.current = stream;
+      runningRef.current = true;
       setCamActive(true);
       setStatusHint('Posisikan wajah di dalam bingkai oval…');
 
@@ -253,47 +272,83 @@ export default function FaceVerification({
           videoRef.current.srcObject = stream;
           videoRef.current.play().catch(() => {});
         }
-      }, 100);
+      }, 80);
 
-      loopRef.current = setInterval(async () => {
+      const detectTick = async () => {
+        if (!runningRef.current) return;
         const video = videoRef.current;
-        if (!video || video.readyState < 2 || !modelsReady) return;
-        try {
-          const det = await faceapi
-            .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.45 }))
-            .withFaceLandmarks(true);
+        if (video && video.readyState >= 2 && modelsReady) {
+          try {
+            const det = await faceapi
+              .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.4 }))
+              .withFaceLandmarks(true);
 
-          if (!det) {
-            setFaceDetected(false);
-            setStatusHint('Wajah belum terdeteksi — arahkan wajah ke kamera dengan cahaya cukup');
-            return;
-          }
-
-          setFaceDetected(true);
-          const leftEye = det.landmarks.getLeftEye();
-          const rightEye = det.landmarks.getRightEye();
-          const ear = (calcEAR(leftEye) + calcEAR(rightEye)) / 2;
-
-          if (!blinkStateRef.current.blinked) {
-            if (ear < 0.23) {
-              blinkStateRef.current.closed = true;
-              setStatusHint('Kedipan terdeteksi! Buka mata kembali…');
-            } else if (blinkStateRef.current.closed && ear > 0.25) {
-              blinkStateRef.current.blinked = true;
-              setLivenessOk(true);
-              setStatusHint('✓ Uji keaktifan berhasil! Mengambil foto wajah…');
-              clearInterval(loopRef.current);
-              loopRef.current = null;
-              captureSelfie(true);
-              return;
+            if (!det) {
+              setFaceDetected(false);
+              setStatusHint('Wajah belum terdeteksi — arahkan wajah ke kamera dengan cahaya cukup');
             } else {
-              setStatusHint('Wajah terdeteksi! Silakan KEDIPKAN MATA 1x untuk verifikasi wajah asli');
+              setFaceDetected(true);
+              const st = blinkStateRef.current;
+              st.frames += 1;
+
+              const leftEye = det.landmarks.getLeftEye();
+              const rightEye = det.landmarks.getRightEye();
+              const ear = (calcEAR(leftEye) + calcEAR(rightEye)) / 2;
+
+              // Update baseline mata terbuka (adaptif sesuai bentuk mata & sudut kamera)
+              if (ear > st.baselineEar) {
+                st.baselineEar = st.baselineEar ? st.baselineEar * 0.7 + ear * 0.3 : ear;
+              } else if (st.frames <= 3 && !st.baselineEar) {
+                st.baselineEar = ear;
+              }
+
+              // Pantau sedikit gerak kepala atau senyum sebagai alternatif liveness jika berkacamata
+              const nose = det.landmarks.getNose()?.[3];
+              const mouth = det.landmarks.getMouth();
+              const mouthW = mouth?.length >= 7 ? Math.hypot(mouth[6].x - mouth[0].x, mouth[6].y - mouth[0].y) : 0;
+              if (st.frames === 2 && nose) {
+                st.initNoseX = nose.x;
+                st.initMouthW = mouthW;
+              }
+
+              const headMoved = st.initNoseX !== null && nose && Math.abs(nose.x - st.initNoseX) > 14;
+              const smiled = st.initMouthW && mouthW > st.initMouthW * 1.12;
+
+              if (!st.blinked) {
+                const closeThreshold = Math.max(0.24, st.baselineEar * 0.85);
+                if (ear < closeThreshold) {
+                  st.closed = true;
+                  st.minEar = Math.min(st.minEar, ear);
+                  setStatusHint('Kedipan terdeteksi! Buka mata kembali…');
+                } else if (st.closed && ear >= st.minEar + 0.025) {
+                  st.blinked = true;
+                  setLivenessOk(true);
+                  setStatusHint('✓ Uji keaktifan berhasil! Mengambil foto wajah…');
+                  runningRef.current = false;
+                  captureSelfie(true);
+                  return;
+                } else if (st.frames >= 6 && (headMoved || smiled)) {
+                  st.blinked = true;
+                  setLivenessOk(true);
+                  setStatusHint('✓ Wajah aktif terverifikasi! Mengambil foto wajah…');
+                  runningRef.current = false;
+                  captureSelfie(true);
+                  return;
+                } else {
+                  setStatusHint('Wajah terdeteksi! Kedipkan mata 1x atau gerakkan kepala/senyum sedikit');
+                }
+              }
             }
+          } catch {
+            // Abaikan frame error sesaat
           }
-        } catch {
-          // Abaikan frame error sesaat
         }
-      }, 200);
+        if (runningRef.current) {
+          loopRef.current = setTimeout(detectTick, 70);
+        }
+      };
+
+      loopRef.current = setTimeout(detectTick, 250);
     } catch (err) {
       setCamError('Izin kamera ditolak atau kamera sedang dipakai aplikasi lain: ' + (err?.message || ''));
     }
@@ -398,7 +453,7 @@ export default function FaceVerification({
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => captureSelfie(livenessOk)}
+                  onClick={() => captureSelfie(livenessOk || blinkStateRef.current.frames >= 4)}
                   disabled={!faceDetected || capturing}
                   className="flex-1 btn btn-p text-xs py-1.5 font-bold disabled:opacity-50"
                 >
