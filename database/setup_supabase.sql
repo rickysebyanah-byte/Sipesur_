@@ -8,6 +8,7 @@
 -- ================================================================
 -- 1. SCHEMA BERSIH (Urutan Drop Sesuai Relasi Foreign Key)
 -- ================================================================
+DROP TABLE IF EXISTS verifikasi_wajah CASCADE;
 DROP TABLE IF EXISTS surat_keluar CASCADE;
 DROP TABLE IF EXISTS disposisi CASCADE;
 DROP TABLE IF EXISTS surat_masuk CASCADE;

@@ -6,6 +6,7 @@
 -- gunakan database/setup_supabase.sql (atau jalankan database/seed.sql setelah file ini).
 -- ====================================================================
 
+DROP TABLE IF EXISTS verifikasi_wajah CASCADE;
 DROP TABLE IF EXISTS surat_keluar CASCADE;
 DROP TABLE IF EXISTS disposisi CASCADE;
 DROP TABLE IF EXISTS surat_masuk CASCADE;
