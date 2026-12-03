@@ -60,7 +60,14 @@ CREATE TABLE warga (
   jenis_kelamin VARCHAR(5) CHECK (jenis_kelamin IN ('L', 'P')),
   alamat TEXT,
   pekerjaan VARCHAR(60),
-  telepon VARCHAR(20)
+  telepon VARCHAR(20),
+  foto_ktp TEXT,
+  foto_wajah TEXT,
+  face_descriptor TEXT,
+  face_match_score NUMERIC(5,2),
+  liveness_passed SMALLINT NOT NULL DEFAULT 0,
+  face_verified SMALLINT NOT NULL DEFAULT 0,
+  face_verified_at TIMESTAMPTZ
 );
 
 -- 3. Tabel jenis surat kelurahan
@@ -291,6 +298,21 @@ CREATE TABLE surat_keluar (
   petugas_id INT REFERENCES users(id) ON DELETE SET NULL,
   ditandatangani_oleh INT REFERENCES users(id) ON DELETE SET NULL,
   status VARCHAR(30) DEFAULT 'draft',
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 20. Tabel riwayat verifikasi wajah biometrik (e-KYC)
+CREATE TABLE verifikasi_wajah (
+  id SERIAL PRIMARY KEY,
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  konteks VARCHAR(40) NOT NULL DEFAULT 'registrasi',
+  foto_ktp TEXT,
+  foto_selfie TEXT,
+  face_match_score NUMERIC(5,2),
+  liveness_passed SMALLINT NOT NULL DEFAULT 0,
+  liveness_method VARCHAR(50) DEFAULT 'blink_ear',
+  status VARCHAR(30) NOT NULL DEFAULT 'tercatat',
+  catatan TEXT,
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 

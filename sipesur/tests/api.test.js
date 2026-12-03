@@ -148,3 +148,72 @@ test('2-step warga reset: verify-warga-identity then reset-password-warga with r
   });
   assert.equal(step2.status, 200);
 });
+
+test('Biometric face enroll and server-side Euclidean verification flow', async () => {
+  const login = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      identifier: '3201010101900001',
+      password: 'Password123',
+    }),
+  });
+  assert.equal(login.status, 200);
+  const { token } = await login.json();
+  assert.ok(token);
+
+  const vecA = Array.from({ length: 128 }, (_, i) => (i % 5) * 0.05);
+  const enroll = await fetch(`${baseUrl}/api/warga/face-enroll`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      foto_ktp: 'data:image/jpeg;base64,testktp',
+      foto_wajah: 'data:image/jpeg;base64,testselfie',
+      face_descriptor: vecA,
+      face_match_score: 88.5,
+      liveness_passed: true,
+    }),
+  });
+  assert.equal(enroll.status, 200);
+  const enrollData = await enroll.json();
+  assert.equal(enrollData.face_verified, true);
+
+  // Cocokkan dengan vektor identik -> verified: true
+  const verifyOk = await fetch(`${baseUrl}/api/warga/face-verify`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      live_descriptor: vecA,
+      liveness_passed: true,
+      konteks: 'pengajuan_surat',
+    }),
+  });
+  assert.equal(verifyOk.status, 200);
+  const okData = await verifyOk.json();
+  assert.equal(okData.verified, true);
+  assert.equal(okData.similarity, 100);
+
+  // Cocokkan dengan vektor berbeda jauh -> verified: false
+  const vecDiff = Array.from({ length: 128 }, () => 0.9);
+  const verifyFail = await fetch(`${baseUrl}/api/warga/face-verify`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      live_descriptor: vecDiff,
+      liveness_passed: true,
+      konteks: 'pengajuan_surat',
+    }),
+  });
+  assert.equal(verifyFail.status, 200);
+  const failData = await verifyFail.json();
+  assert.equal(failData.verified, false);
+});

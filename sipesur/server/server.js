@@ -294,6 +294,11 @@ app.post(
       password,
       konfirmasi_password,
       setuju_syarat,
+      foto_ktp,
+      foto_wajah,
+      face_descriptor,
+      face_match_score,
+      liveness_passed,
     } = req.body;
 
     // 1. Validasi Syarat & Ketentuan
@@ -378,8 +383,24 @@ app.post(
       ]
     );
 
+    await ensureFaceColumns();
+
+    const cleanDescriptor = Array.isArray(face_descriptor)
+      ? JSON.stringify(face_descriptor)
+      : typeof face_descriptor === 'string' && face_descriptor.startsWith('[')
+      ? face_descriptor
+      : null;
+    const matchScoreNum = face_match_score !== undefined && face_match_score !== null && face_match_score !== ''
+      ? Math.max(0, Math.min(100, Number(face_match_score)))
+      : null;
+    const livenessNum = liveness_passed ? 1 : 0;
+    const faceVerifiedNum = cleanDescriptor && livenessNum && (matchScoreNum === null || matchScoreNum >= 55) ? 1 : 0;
+
     await q(
-      'INSERT INTO warga(user_id,nik,no_kk,tempat_lahir,tanggal_lahir,jenis_kelamin,alamat,pekerjaan,telepon) VALUES(?,?,?,?,?,?,?,?,?)',
+      `INSERT INTO warga(
+        user_id,nik,no_kk,tempat_lahir,tanggal_lahir,jenis_kelamin,alamat,pekerjaan,telepon,
+        foto_ktp,foto_wajah,face_descriptor,face_match_score,liveness_passed,face_verified,face_verified_at
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`,
       [
         userRes.insertId,
         cleanNik,
@@ -390,8 +411,32 @@ app.post(
         alamat.trim(),
         pekerjaan ? pekerjaan.trim() : null,
         telepon.trim(),
+        foto_ktp || null,
+        foto_wajah || null,
+        cleanDescriptor,
+        matchScoreNum,
+        livenessNum,
+        faceVerifiedNum,
       ]
     );
+
+    if (foto_ktp || foto_wajah || cleanDescriptor) {
+      await q(
+        `INSERT INTO verifikasi_wajah(user_id,konteks,foto_ktp,foto_selfie,face_match_score,liveness_passed,liveness_method,status,catatan)
+         VALUES(?,?,?,?,?,?,?,?,?)`,
+        [
+          userRes.insertId,
+          'registrasi',
+          foto_ktp || null,
+          foto_wajah || null,
+          matchScoreNum,
+          livenessNum,
+          livenessNum ? 'blink_ear' : 'none',
+          faceVerifiedNum ? 'lolos_ai' : 'perlu_tinjauan',
+          matchScoreNum !== null ? `Skor kemiripan KTP vs Selfie: ${matchScoreNum}%` : 'Data wajah direkam saat registrasi',
+        ]
+      );
+    }
 
     // Kirim notifikasi ke petugas kelurahan bahwa ada pendaftaran baru
     await notifRole(
@@ -500,6 +545,64 @@ app.get('/api/health', (req, res) => {
     smtp_configured: Boolean(getMailer()),
   });
 });
+
+let faceColsReady = false;
+async function ensureFaceColumns() {
+  if (faceColsReady || db.isLocalMode()) {
+    faceColsReady = true;
+    return;
+  }
+  try {
+    await q(`
+      ALTER TABLE warga
+        ADD COLUMN IF NOT EXISTS foto_ktp TEXT,
+        ADD COLUMN IF NOT EXISTS foto_wajah TEXT,
+        ADD COLUMN IF NOT EXISTS face_descriptor TEXT,
+        ADD COLUMN IF NOT EXISTS face_match_score NUMERIC(5,2),
+        ADD COLUMN IF NOT EXISTS liveness_passed SMALLINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS face_verified SMALLINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS face_verified_at TIMESTAMPTZ
+    `);
+    await q(`
+      CREATE TABLE IF NOT EXISTS verifikasi_wajah (
+        id SERIAL PRIMARY KEY,
+        user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        konteks VARCHAR(40) NOT NULL DEFAULT 'registrasi',
+        foto_ktp TEXT,
+        foto_selfie TEXT,
+        face_match_score NUMERIC(5,2),
+        liveness_passed SMALLINT NOT NULL DEFAULT 0,
+        liveness_method VARCHAR(50) DEFAULT 'blink_ear',
+        status VARCHAR(30) NOT NULL DEFAULT 'tercatat',
+        catatan TEXT,
+        created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+  } catch {
+    // Abaikan jika sudah tersedia
+  }
+  faceColsReady = true;
+}
+
+function euclideanDistance(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || a.length === 0) {
+    return 999;
+  }
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) {
+    const diff = Number(a[i]) - Number(b[i]);
+    sum += diff * diff;
+  }
+  return Math.sqrt(sum);
+}
+
+function scoreFromDistance(dist) {
+  // Distance < 0.60 dianggap cocok pada model ResNet-34 face-api.js
+  // Mapping linear halus: dist 0.0 -> 100%, dist 0.60 -> 58%, dist 1.0 -> 0%
+  if (dist >= 1.0) return 0;
+  const score = Math.max(0, Math.min(100, (1 - dist * 0.7) * 100));
+  return Math.round(score * 10) / 10;
+}
 
 let resetColsReady = false;
 async function ensureResetColumns() {
@@ -1277,13 +1380,15 @@ app.get(
   auth,
   role('petugas', 'lurah'),
   ah(async (req, res) => {
+    await ensureFaceColumns();
     const st = req.query.status || 'menunggu_verifikasi';
     const where = st === 'all' ? "WHERE u.role = 'warga'" : "WHERE u.role = 'warga' AND u.status_verifikasi = ?";
     const params = st === 'all' ? [] : [st];
 
     const rows = await q(
       `SELECT u.id, u.nama, u.email, u.status_verifikasi, u.catatan_verifikasi, u.diverifikasi_at, u.created_at,
-              w.nik, w.no_kk, w.tempat_lahir, w.tanggal_lahir, w.jenis_kelamin, w.alamat, w.pekerjaan, w.telepon
+              w.nik, w.no_kk, w.tempat_lahir, w.tanggal_lahir, w.jenis_kelamin, w.alamat, w.pekerjaan, w.telepon,
+              w.foto_ktp, w.foto_wajah, w.face_match_score, w.liveness_passed, w.face_verified, w.face_verified_at
        FROM users u
        JOIN warga w ON w.user_id = u.id
        ${where}
@@ -1306,9 +1411,11 @@ app.get(
   auth,
   role('petugas', 'lurah'),
   ah(async (req, res) => {
+    await ensureFaceColumns();
     const [w] = await q(
       `SELECT u.id, u.nama, u.email, u.status_verifikasi, u.catatan_verifikasi, u.diverifikasi_at, u.created_at,
               w.nik, w.no_kk, w.tempat_lahir, w.tanggal_lahir, w.jenis_kelamin, w.alamat, w.pekerjaan, w.telepon,
+              w.foto_ktp, w.foto_wajah, w.face_match_score, w.liveness_passed, w.face_verified, w.face_verified_at,
               v.nama AS verifikator
        FROM users u
        JOIN warga w ON w.user_id = u.id
@@ -1321,6 +1428,166 @@ app.get(
       ...w,
       nik_masked: maskId(w.nik),
       no_kk_masked: maskId(w.no_kk),
+    });
+  })
+);
+
+// ── Endpoint Biometrik Verifikasi Wajah (e-KYC) Warga ───────────────────────
+app.get(
+  '/api/warga/face-status',
+  auth,
+  role('warga'),
+  ah(async (req, res) => {
+    await ensureFaceColumns();
+    const [w] = await q(
+      `SELECT foto_ktp, foto_wajah, face_descriptor, face_match_score, liveness_passed, face_verified, face_verified_at
+       FROM warga WHERE user_id = ?`,
+      [req.user.id]
+    );
+    const history = await q(
+      `SELECT id, konteks, face_match_score, liveness_passed, liveness_method, status, catatan, created_at
+       FROM verifikasi_wajah WHERE user_id = ? ORDER BY id DESC LIMIT 10`,
+      [req.user.id]
+    );
+    res.json({
+      face_verified: Boolean(w?.face_verified),
+      liveness_passed: Boolean(w?.liveness_passed),
+      face_match_score: w?.face_match_score ?? null,
+      face_verified_at: w?.face_verified_at || null,
+      has_face_descriptor: Boolean(w?.face_descriptor),
+      has_foto_ktp: Boolean(w?.foto_ktp),
+      has_foto_wajah: Boolean(w?.foto_wajah),
+      foto_ktp: w?.foto_ktp || null,
+      foto_wajah: w?.foto_wajah || null,
+      history: history || [],
+    });
+  })
+);
+
+app.post(
+  '/api/warga/face-enroll',
+  auth,
+  role('warga'),
+  ah(async (req, res) => {
+    await ensureFaceColumns();
+    const { foto_ktp, foto_wajah, face_descriptor, face_match_score, liveness_passed } = req.body;
+    if (!foto_wajah || !face_descriptor) {
+      throw fail(400, 'Foto selfie wajah dan vektor biometrik wajib direkam terlebih dahulu.');
+    }
+    const cleanDescriptor = Array.isArray(face_descriptor)
+      ? JSON.stringify(face_descriptor)
+      : typeof face_descriptor === 'string' && face_descriptor.startsWith('[')
+      ? face_descriptor
+      : null;
+    if (!cleanDescriptor) {
+      throw fail(400, 'Format vektor biometrik wajah tidak valid.');
+    }
+
+    const matchScoreNum =
+      face_match_score !== undefined && face_match_score !== null && face_match_score !== ''
+        ? Math.max(0, Math.min(100, Number(face_match_score)))
+        : null;
+    const livenessNum = liveness_passed ? 1 : 0;
+    const faceVerifiedNum = livenessNum && (matchScoreNum === null || matchScoreNum >= 55) ? 1 : 0;
+
+    await q(
+      `UPDATE warga
+       SET foto_ktp = COALESCE(?, foto_ktp),
+           foto_wajah = ?,
+           face_descriptor = ?,
+           face_match_score = ?,
+           liveness_passed = ?,
+           face_verified = ?,
+           face_verified_at = CURRENT_TIMESTAMP
+       WHERE user_id = ?`,
+      [foto_ktp || null, foto_wajah, cleanDescriptor, matchScoreNum, livenessNum, faceVerifiedNum, req.user.id]
+    );
+
+    await q(
+      `INSERT INTO verifikasi_wajah(user_id,konteks,foto_ktp,foto_selfie,face_match_score,liveness_passed,liveness_method,status,catatan)
+       VALUES(?,?,?,?,?,?,?,?,?)`,
+      [
+        req.user.id,
+        'profil',
+        foto_ktp || null,
+        foto_wajah,
+        matchScoreNum,
+        livenessNum,
+        livenessNum ? 'blink_ear' : 'none',
+        faceVerifiedNum ? 'lolos_ai' : 'perlu_tinjauan',
+        matchScoreNum !== null
+          ? `Pendaftaran/pembaruan biometrik wajah (Kemiripan KTP: ${matchScoreNum}%)`
+          : 'Pendaftaran biometrik wajah dari halaman Profil',
+      ]
+    );
+
+    await log(req, 'FACE_ENROLL', `Skor: ${matchScoreNum ?? '-'}%, Liveness: ${livenessNum}`);
+    res.json({
+      message: faceVerifiedNum
+        ? 'Verifikasi biometrik wajah berhasil disimpan dan tervalidasi.'
+        : 'Data wajah disimpan, namun skor kemiripan di bawah ambang otomatis sehingga akan ditinjau petugas.',
+      face_verified: Boolean(faceVerifiedNum),
+      face_match_score: matchScoreNum,
+      liveness_passed: Boolean(livenessNum),
+    });
+  })
+);
+
+app.post(
+  '/api/warga/face-verify',
+  auth,
+  role('warga'),
+  ah(async (req, res) => {
+    await ensureFaceColumns();
+    const { live_descriptor, liveness_passed, foto_selfie, konteks } = req.body;
+    if (!Array.isArray(live_descriptor) || live_descriptor.length < 64) {
+      throw fail(400, 'Vektor biometrik wajah live tidak valid.');
+    }
+
+    const [w] = await q('SELECT face_descriptor FROM warga WHERE user_id = ?', [req.user.id]);
+    if (!w || !w.face_descriptor) {
+      throw fail(400, 'Anda belum merekam data wajah acuan. Silakan lakukan verifikasi wajah di halaman Profil terlebih dahulu.');
+    }
+
+    let storedDesc;
+    try {
+      storedDesc = typeof w.face_descriptor === 'string' ? JSON.parse(w.face_descriptor) : w.face_descriptor;
+    } catch {
+      throw fail(500, 'Data vektor wajah acuan rusak.');
+    }
+
+    const dist = euclideanDistance(storedDesc, live_descriptor);
+    const similarity = scoreFromDistance(dist);
+    const thresholdDist = 0.6;
+    const verified = dist <= thresholdDist && Boolean(liveness_passed);
+
+    await q(
+      `INSERT INTO verifikasi_wajah(user_id,konteks,foto_selfie,face_match_score,liveness_passed,liveness_method,status,catatan)
+       VALUES(?,?,?,?,?,?,?,?)`,
+      [
+        req.user.id,
+        konteks || 'pengajuan_surat',
+        foto_selfie || null,
+        similarity,
+        liveness_passed ? 1 : 0,
+        liveness_passed ? 'blink_ear' : 'none',
+        verified ? 'lolos_ai' : 'gagal',
+        `Verifikasi wajah langsung: jarak=${dist.toFixed(3)}, kemiripan=${similarity}%`,
+      ]
+    );
+
+    await log(req, 'FACE_VERIFY', `Konteks: ${konteks || 'pengajuan_surat'}, Skor: ${similarity}%, Lolos: ${verified}`);
+
+    res.json({
+      verified,
+      similarity,
+      distance: Number(dist.toFixed(4)),
+      threshold: thresholdDist,
+      message: verified
+        ? `Wajah terverifikasi cocok (${similarity}%) dan lolos uji keaktifan.`
+        : !liveness_passed
+        ? 'Uji keaktifan (kedipan mata) belum terpenuhi.'
+        : `Wajah tidak cocok dengan data acuan (kemiripan ${similarity}%).`,
     });
   })
 );

@@ -512,6 +512,12 @@ function executeLocalSql(sql, params = []) {
           alamat: w.alamat || '',
           pekerjaan: w.pekerjaan || '',
           telepon: w.telepon || '',
+          foto_ktp: w.foto_ktp || null,
+          foto_wajah: w.foto_wajah || null,
+          face_match_score: w.face_match_score ?? null,
+          liveness_passed: w.liveness_passed ?? 0,
+          face_verified: w.face_verified ?? 0,
+          face_verified_at: w.face_verified_at || null,
           verifikator: v?.nama || null,
         };
       })
@@ -644,7 +650,44 @@ function executeLocalSql(sql, params = []) {
     return [{ id: newId }];
   }
 
-  // 5c. INSERT & UPDATE WARGA
+  // 5c. INSERT, SELECT & UPDATE WARGA + VERIFIKASI_WAJAH
+  if (upper.startsWith('SELECT') && upper.includes('FROM WARGA') && upper.includes('USER_ID = ?')) {
+    const uid = Number(params[0]);
+    const w = (dbData.warga || []).find((x) => x.user_id === uid);
+    return w ? [w] : [];
+  }
+
+  if (upper.startsWith('SELECT') && upper.includes('FROM VERIFIKASI_WAJAH')) {
+    dbData.verifikasi_wajah = dbData.verifikasi_wajah || [];
+    let rows = [...dbData.verifikasi_wajah];
+    if (upper.includes('USER_ID = ?')) {
+      const uid = Number(params[0]);
+      rows = rows.filter((r) => r.user_id === uid);
+    }
+    return rows.sort((a, b) => (b.id || 0) - (a.id || 0));
+  }
+
+  if (upper.startsWith('INSERT INTO VERIFIKASI_WAJAH')) {
+    dbData.verifikasi_wajah = dbData.verifikasi_wajah || [];
+    const newId = (dbData.verifikasi_wajah.length ? Math.max(...dbData.verifikasi_wajah.map((r) => r.id || 0)) : 0) + 1;
+    const rec = {
+      id: newId,
+      user_id: Number(params[0]),
+      konteks: params[1] || 'registrasi',
+      foto_ktp: params[2] || null,
+      foto_selfie: params[3] || null,
+      face_match_score: params[4] ?? null,
+      liveness_passed: Number(params[5] || 0),
+      liveness_method: params[6] || 'blink_ear',
+      status: params[7] || 'tercatat',
+      catatan: params[8] || null,
+      created_at: new Date().toISOString(),
+    };
+    dbData.verifikasi_wajah.push(rec);
+    saveLocalDb();
+    return [{ id: newId }];
+  }
+
   if (upper.startsWith('INSERT INTO WARGA')) {
     dbData.warga = dbData.warga || [];
     const newId = (dbData.warga.length ? Math.max(...dbData.warga.map((r) => r.id || 0)) : 0) + 1;
@@ -659,6 +702,13 @@ function executeLocalSql(sql, params = []) {
       alamat: params[6] || null,
       pekerjaan: params[7] || null,
       telepon: params[8] || null,
+      foto_ktp: params[9] || null,
+      foto_wajah: params[10] || null,
+      face_descriptor: params[11] || null,
+      face_match_score: params[12] ?? null,
+      liveness_passed: Number(params[13] || 0),
+      face_verified: Number(params[14] || 0),
+      face_verified_at: params[14] ? new Date().toISOString() : null,
     };
     dbData.warga.push(newWarga);
     saveLocalDb();
@@ -669,12 +719,22 @@ function executeLocalSql(sql, params = []) {
     const uid = Number(params[params.length - 1]);
     const w = (dbData.warga || []).find((x) => x.user_id === uid);
     if (w) {
-      w.tempat_lahir = params[0] || w.tempat_lahir;
-      w.tanggal_lahir = params[1] || w.tanggal_lahir;
-      w.jenis_kelamin = params[2] || w.jenis_kelamin;
-      w.alamat = params[3] || w.alamat;
-      w.pekerjaan = params[4] || w.pekerjaan;
-      w.telepon = params[5] || w.telepon;
+      if (upper.includes('FACE_DESCRIPTOR') || upper.includes('FOTO_WAJAH')) {
+        if (params[0] !== undefined) w.foto_ktp = params[0] || w.foto_ktp;
+        if (params[1] !== undefined) w.foto_wajah = params[1] || w.foto_wajah;
+        if (params[2] !== undefined) w.face_descriptor = params[2] || w.face_descriptor;
+        if (params[3] !== undefined) w.face_match_score = params[3] ?? w.face_match_score;
+        if (params[4] !== undefined) w.liveness_passed = Number(params[4] || 0);
+        if (params[5] !== undefined) w.face_verified = Number(params[5] || 0);
+        w.face_verified_at = new Date().toISOString();
+      } else {
+        w.tempat_lahir = params[0] || w.tempat_lahir;
+        w.tanggal_lahir = params[1] || w.tanggal_lahir;
+        w.jenis_kelamin = params[2] || w.jenis_kelamin;
+        w.alamat = params[3] || w.alamat;
+        w.pekerjaan = params[4] || w.pekerjaan;
+        w.telepon = params[5] || w.telepon;
+      }
       saveLocalDb();
     }
     return [{ rowCount: 1, affectedRows: 1 }];

@@ -7,6 +7,7 @@ const ProfilDesa = lazy(() => import('./components/ProfilDesa'));
 const ModalPersetujuanLurah = lazy(() => import('./components/ModalPersetujuanLurah'));
 const AccessibilityPanel = lazy(() => import('./components/AccessibilityPanel'));
 const LiveSuratDinasPreview = lazy(() => import('./components/LiveSuratDinasPreview'));
+const FaceVerification = lazy(() => import('./components/FaceVerification'));
 
 const Ctx = createContext();
 const useAuth = () => useContext(Ctx);
@@ -1427,6 +1428,13 @@ function Register() {
   const [loading, setLoading] = useState(false);
   const [m, setM] = useState();
   const [successData, setSuccessData] = useState(null);
+  const [faceData, setFaceData] = useState({
+    foto_ktp: null,
+    foto_wajah: null,
+    face_descriptor: null,
+    face_match_score: null,
+    liveness_passed: false,
+  });
 
   const set = (k) => (e) => {
     const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
@@ -1453,7 +1461,7 @@ function Register() {
 
     setLoading(true);
     try {
-      const { data } = await api.post('/auth/register', f);
+      const { data } = await api.post('/auth/register', { ...f, ...faceData });
       setSuccessData(data);
     } catch (x) {
       setM({ t: em(x) });
@@ -1759,6 +1767,15 @@ function Register() {
                   </Field>
                 </div>
               </div>
+
+              {/* BAGIAN 4: VERIFIKASI WAJAH & KTP (e-KYC) */}
+              <Suspense fallback={<div className="p-4 text-center text-xs text-slate-400">Memuat modul verifikasi wajah…</div>}>
+                <FaceVerification
+                  mode="enroll"
+                  title="4. Verifikasi Identitas & Biometrik Wajah (e-KYC)"
+                  onComplete={(res) => setFaceData(res)}
+                />
+              </Suspense>
 
               {/* PERSETUJUAN SYARAT & KETENTUAN */}
               <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-xs text-slate-700 cursor-pointer hover:bg-slate-50">
@@ -3460,12 +3477,29 @@ function VerifikasiWarga() {
       >
         <Msg m={m} />
         <Table
-          head={['Nama Warga', 'NIK (Tersensor)', 'No KK (Tersensor)', 'Telepon / WA', 'Tgl Daftar', 'Status', 'Tindakan']}
+          head={['Nama Warga', 'NIK (Tersensor)', 'No KK (Tersensor)', 'Telepon / WA', 'e-KYC Wajah', 'Tgl Daftar', 'Status', 'Tindakan']}
           rows={(rows || []).map((r) => [
             <b key="n" className="text-navy">{r.nama}</b>,
             r.nik_masked || '-',
             r.no_kk_masked || '-',
             r.telepon || '-',
+            r.foto_wajah ? (
+              <span
+                key="ekyc"
+                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-bold border ${
+                  r.face_verified
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                    : 'bg-amber-50 text-amber-800 border-amber-300'
+                }`}
+              >
+                {r.face_verified ? '✓' : '⚠️'}{' '}
+                {r.face_match_score !== null && r.face_match_score !== undefined
+                  ? `${r.face_match_score}%`
+                  : 'Terekam'}
+              </span>
+            ) : (
+              <span key="ekyc" className="text-[11px] text-slate-400">Belum e-KYC</span>
+            ),
             tg(r.created_at),
             <BadgeWarga key="s" s={r.status_verifikasi} />,
             <button
@@ -3485,8 +3519,8 @@ function VerifikasiWarga() {
 
       {/* Modal Pemeriksaan Detail Warga */}
       {selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="card w-full max-w-lg shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+          <div className="card w-full max-w-2xl max-h-[92vh] overflow-y-auto shadow-xl">
             <div className="mb-4 flex items-center justify-between border-b pb-2">
               <div>
                 <h3 className="font-bold text-navy text-base">Pemeriksaan Identitas Kependudukan</h3>
@@ -3554,6 +3588,66 @@ function VerifikasiWarga() {
                 <b>{selected.email || '-'}</b>
               </div>
 
+              {/* HASIL BIOMETRIK WAJAH (e-KYC) */}
+              <div className="pt-3 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <span className="font-bold text-[#1a3a5c]">🛡️ Verifikasi Biometrik Wajah & KTP (e-KYC)</span>
+                  <div className="flex items-center gap-1.5">
+                    {selected.liveness_passed ? (
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        ✓ Lolos Uji Kedipan
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-semibold">
+                        Liveness: -
+                      </span>
+                    )}
+                    {selected.face_match_score !== null && selected.face_match_score !== undefined && (
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          Number(selected.face_match_score) >= 65
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : Number(selected.face_match_score) >= 50
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        Skor Kemiripan AI: {selected.face_match_score}%
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {selected.foto_ktp || selected.foto_wajah ? (
+                  <div className="grid grid-cols-2 gap-3 bg-white p-3 rounded-lg border border-slate-200">
+                    <div>
+                      <span className="text-[11px] text-slate-400 block mb-1">Foto e-KTP</span>
+                      {selected.foto_ktp ? (
+                        <img src={selected.foto_ktp} alt="KTP Warga" className="w-full h-32 object-contain rounded border bg-slate-50" />
+                      ) : (
+                        <div className="h-32 flex items-center justify-center rounded border border-dashed text-slate-400 text-[11px]">
+                          Tidak diunggah
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-slate-400 block mb-1">Foto Selfie Kamera Live</span>
+                      {selected.foto_wajah ? (
+                        <img src={selected.foto_wajah} alt="Selfie Warga" className="w-full h-32 object-cover rounded border bg-slate-50" />
+                      ) : (
+                        <div className="h-32 flex items-center justify-center rounded border border-dashed text-slate-400 text-[11px]">
+                          Belum rekam selfie
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-white p-3 rounded-lg border border-dashed text-slate-500 text-[11px]">
+                    Warga belum melampirkan foto KTP / selfie biometrik wajah.
+                  </div>
+                )}
+              </div>
+
               {selected.diverifikasi_at && (
                 <div className="pt-2 border-t border-slate-200 text-[11px] text-slate-500 bg-white p-2 rounded border">
                   Diverifikasi oleh: <b>{selected.verifikator || 'Petugas Kelurahan'}</b> • {tg(selected.diverifikasi_at)}
@@ -3612,6 +3706,15 @@ function Ajukan() {
   const [files, setFiles] = useState({});
   const [m, setM] = useState();
   const nav = useNavigate();
+  const [faceStatus, setFaceStatus] = useState(null);
+  const [showFaceVerify, setShowFaceVerify] = useState(false);
+  const [faceVerifyRes, setFaceVerifyRes] = useState(null);
+
+  useEffect(() => {
+    if (user?.role === 'warga') {
+      api.get('/warga/face-status').then((r) => setFaceStatus(r.data)).catch(() => {});
+    }
+  }, [user?.role]);
 
   // Warga belum terverifikasi tidak bisa mengajukan surat
   if (user?.role === 'warga' && user?.status_verifikasi !== 'terverifikasi') {
@@ -3707,6 +3810,62 @@ function Ajukan() {
                 ))}
               </div>
             </div>
+          </div>
+        )}
+
+        {/* VERIFIKASI WAJAH PEMOHON (JIKA SUDAH TERDAFTAR BIOMETRIK) */}
+        {j && faceStatus?.has_face_descriptor && (
+          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-[#1a3a5c]">🛡️ Verifikasi Wajah Pemohon (Anti-Joki e-KYC)</div>
+                <div className="text-[11px] text-slate-500">
+                  Pastikan pemohon adalah pemilik akun asli dengan pemindaian wajah cepat
+                </div>
+              </div>
+              {faceVerifyRes?.verified ? (
+                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
+                  ✓ Terverifikasi ({faceVerifyRes.similarity}%)
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowFaceVerify((v) => !v)}
+                  className="btn btn-o text-xs py-1.5 px-3 font-semibold"
+                >
+                  {showFaceVerify ? 'Tutup Kamera' : '📷 Verifikasi Wajah Sekarang'}
+                </button>
+              )}
+            </div>
+
+            {faceVerifyRes && !faceVerifyRes.verified && (
+              <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-800">
+                {faceVerifyRes.message}
+              </div>
+            )}
+
+            {showFaceVerify && !faceVerifyRes?.verified && (
+              <Suspense fallback={<div className="p-4 text-center text-xs text-slate-400">Memuat kamera…</div>}>
+                <FaceVerification
+                  mode="verify"
+                  onCancel={() => setShowFaceVerify(false)}
+                  onComplete={async (res) => {
+                    try {
+                      const vr = await api.post('/warga/face-verify', {
+                        live_descriptor: res.face_descriptor,
+                        liveness_passed: res.liveness_passed,
+                        foto_selfie: res.foto_wajah,
+                        konteks: 'pengajuan_surat',
+                      });
+                      setFaceVerifyRes(vr.data);
+                      if (vr.data?.verified) setShowFaceVerify(false);
+                    } catch (err) {
+                      setFaceVerifyRes({ verified: false, message: em(err) });
+                    }
+                  }}
+                />
+              </Suspense>
+            )}
           </div>
         )}
 
@@ -5809,6 +5968,17 @@ function Profil() {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
+  const [faceStatus, setFaceStatus] = useState(null);
+  const [showFaceEnroll, setShowFaceEnroll] = useState(false);
+  const [faceMsg, setFaceMsg] = useState(null);
+
+  const loadFaceStatus = useCallback(() => {
+    api.get('/warga/face-status').then((r) => setFaceStatus(r.data)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (me?.role === 'warga') loadFaceStatus();
+  }, [me?.role, loadFaceStatus]);
 
   useEffect(() => {
     if (me && me.nama && !f) setF({ ...me });
@@ -5947,6 +6117,109 @@ function Profil() {
           )}
         </form>
       </Card>
+
+      {/* SECTION BIOMETRIK WAJAH & KTP (e-KYC) KHUSUS WARGA */}
+      {isWarga && (
+        <Card
+          title="Verifikasi Biometrik Wajah & e-KTP (e-KYC)"
+          subtitle="Rekam foto KTP dan wajah Anda untuk verifikasi keamanan identitas saat pengajuan surat"
+          rightAction={
+            <button
+              type="button"
+              onClick={() => {
+                setShowFaceEnroll((v) => !v);
+                setFaceMsg(null);
+              }}
+              className="btn btn-p text-xs py-1.5 px-3 font-bold"
+            >
+              {showFaceEnroll ? 'Tutup Kamera' : faceStatus?.has_face_descriptor ? '🔄 Perbarui Data Wajah' : '📷 Rekam Verifikasi Wajah'}
+            </button>
+          }
+        >
+          <div className="space-y-4">
+            <Msg m={faceMsg} />
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1 text-xs">
+                <div className="font-bold text-[#1a3a5c]">
+                  Status Biometrik:{' '}
+                  {faceStatus?.face_verified ? (
+                    <span className="text-emerald-700">✓ Terverifikasi AI</span>
+                  ) : faceStatus?.has_face_descriptor ? (
+                    <span className="text-amber-700">⏳ Terekam (Menunggu Tinjauan)</span>
+                  ) : (
+                    <span className="text-slate-500">Belum Direkam</span>
+                  )}
+                </div>
+                {faceStatus?.face_match_score !== null && faceStatus?.face_match_score !== undefined && (
+                  <div className="text-slate-600">
+                    Skor Kemiripan KTP vs Selfie: <b>{faceStatus.face_match_score}%</b>
+                  </div>
+                )}
+                {faceStatus?.face_verified_at && (
+                  <div className="text-[11px] text-slate-400">
+                    Terakhir diperbarui: {tg(faceStatus.face_verified_at)}
+                  </div>
+                )}
+              </div>
+
+              {(faceStatus?.foto_ktp || faceStatus?.foto_wajah) && (
+                <div className="flex items-center gap-2">
+                  {faceStatus.foto_ktp && (
+                    <img src={faceStatus.foto_ktp} alt="KTP" className="w-16 h-11 object-cover rounded border" title="Foto KTP" />
+                  )}
+                  {faceStatus.foto_wajah && (
+                    <img src={faceStatus.foto_wajah} alt="Wajah" className="w-11 h-11 object-cover rounded-full border-2 border-emerald-400" title="Foto Wajah" />
+                  )}
+                </div>
+              )}
+            </div>
+
+            {showFaceEnroll && (
+              <Suspense fallback={<div className="p-4 text-center text-xs text-slate-400">Memuat modul kamera…</div>}>
+                <FaceVerification
+                  mode="enroll"
+                  initialKtp={faceStatus?.foto_ktp}
+                  initialSelfie={faceStatus?.foto_wajah}
+                  onCancel={() => setShowFaceEnroll(false)}
+                  onComplete={async (res) => {
+                    try {
+                      const r = await api.post('/warga/face-enroll', res);
+                      setFaceMsg({ ok: 1, t: r.data?.message || 'Data biometrik wajah berhasil disimpan!' });
+                      setShowFaceEnroll(false);
+                      loadFaceStatus();
+                    } catch (err) {
+                      setFaceMsg({ t: em(err) });
+                    }
+                  }}
+                />
+              </Suspense>
+            )}
+
+            {(faceStatus?.history || []).length > 0 && (
+              <div className="pt-2">
+                <div className="text-xs font-bold text-slate-700 mb-2">Riwayat Aktivitas Verifikasi Wajah</div>
+                <div className="space-y-1.5">
+                  {faceStatus.history.slice(0, 5).map((h) => (
+                    <div key={h.id} className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white border border-slate-200 rounded-lg px-3 py-2">
+                      <div>
+                        <span className="font-semibold capitalize text-navy">{h.konteks?.replace('_', ' ')}</span>
+                        {h.catatan && <span className="text-slate-500 ml-2">— {h.catatan}</span>}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`px-1.5 py-0.5 rounded font-bold ${h.status === 'lolos_ai' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                          {h.status === 'lolos_ai' ? '✓ Lolos AI' : h.status}
+                        </span>
+                        <span className="text-slate-400">{tg(h.created_at)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
 
       {/* SECTION TANDA TANGAN DIGITAL UNTUK LURAH & PETUGAS (BUKAN ADMIN IT) */}
       {!isWarga && f.role !== 'admin' && (
