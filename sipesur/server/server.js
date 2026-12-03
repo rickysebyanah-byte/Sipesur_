@@ -1080,7 +1080,7 @@ app.get('/api/galeri', ah(async (req, res) => {
   res.json(rows);
 }));
 
-app.post('/api/galeri', auth, role('admin', 'petugas', 'lurah'), ah(async (req, res) => {
+app.post('/api/galeri', auth, role('petugas', 'lurah'), ah(async (req, res) => {
   const { judul, deskripsi, url_foto, tanggal } = req.body;
   if (!judul || !judul.trim()) throw fail(400, 'Judul kegiatan wajib diisi');
   if (!url_foto || !url_foto.trim()) throw fail(400, 'URL/data foto wajib diisi');
@@ -1091,7 +1091,7 @@ app.post('/api/galeri', auth, role('admin', 'petugas', 'lurah'), ah(async (req, 
   res.status(201).json({ message: 'Foto kegiatan berhasil ditambahkan' });
 }));
 
-app.put('/api/galeri/:id', auth, role('admin', 'petugas', 'lurah'), ah(async (req, res) => {
+app.put('/api/galeri/:id', auth, role('petugas', 'lurah'), ah(async (req, res) => {
   const { judul, deskripsi, url_foto, tanggal } = req.body;
   if (!judul || !judul.trim()) throw fail(400, 'Judul kegiatan wajib diisi');
   await q('UPDATE galeri_kegiatan SET judul=?, deskripsi=?, url_foto=?, tanggal=?, updated_at=NOW() WHERE id=?',
@@ -1100,7 +1100,7 @@ app.put('/api/galeri/:id', auth, role('admin', 'petugas', 'lurah'), ah(async (re
   res.json({ message: 'Foto kegiatan berhasil diperbarui' });
 }));
 
-app.delete('/api/galeri/:id', auth, role('admin', 'petugas', 'lurah'), ah(async (req, res) => {
+app.delete('/api/galeri/:id', auth, role('petugas', 'lurah'), ah(async (req, res) => {
   await q('DELETE FROM galeri_kegiatan WHERE id=?', [req.params.id]);
   await log(req, 'HAPUS_GALERI', `id=${req.params.id}`);
   res.json({ message: 'Foto kegiatan berhasil dihapus' });

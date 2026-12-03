@@ -139,7 +139,6 @@ const MENU = {
     ['/app/pengguna', 'Pengguna & Peran'],
     ['/app/jenis', 'Master Jenis Surat'],
     ['/app/profil-desa', 'Konfigurasi Portal'],
-    ['/app/galeri', 'Galeri Dokumentasi'],
     ['/app/log', 'Log Aktivitas'],
     ['/app/profil', 'Profil Admin'],
   ],
@@ -8641,7 +8640,7 @@ export default function App() {
             <Route
               path="galeri"
               element={
-                <Only r={['admin', 'petugas', 'lurah']}>
+                <Only r={['petugas', 'lurah']}>
                   <GaleriKelurahan />
                 </Only>
               }
