@@ -1013,7 +1013,14 @@ function executeLocalSql(sql, params = []) {
     }
   }
 
-  // 9f. LIST PENGAJUAN (GET /api/pengajuan)
+  // 9f. LIST PENGAJUAN (GET /api/pengajuan & anti-spam check)
+  if (upper.startsWith('SELECT') && upper.includes('FROM PENGAJUAN WHERE USER_ID = ?')) {
+    const uid = Number(params[0]);
+    return (dbData.pengajuan || [])
+      .filter((x) => x.user_id === uid)
+      .sort((a, b) => (b.id || 0) - (a.id || 0));
+  }
+
   if (upper.includes('FROM PENGAJUAN P') && upper.includes('JOIN JENIS_SURAT J') && upper.includes('JOIN USERS U')) {
     dbData.pengajuan = dbData.pengajuan || [];
     let list = [...dbData.pengajuan];

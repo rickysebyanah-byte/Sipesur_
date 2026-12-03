@@ -1578,16 +1578,31 @@ app.post(
 
     await log(req, 'FACE_VERIFY', `Konteks: ${konteks || 'pengajuan_surat'}, Skor: ${similarity}%, Lolos: ${verified}`);
 
+    let face_verify_token = null;
+    if (verified) {
+      face_verify_token = jwt.sign(
+        {
+          uid: req.user.id,
+          purpose: 'face_verify',
+          similarity,
+          jti: crypto.randomUUID(),
+        },
+        SECRET,
+        { expiresIn: '10m' }
+      );
+    }
+
     res.json({
       verified,
       similarity,
       distance: Number(dist.toFixed(4)),
       threshold: thresholdDist,
+      face_verify_token,
       message: verified
-        ? `Wajah terverifikasi cocok (${similarity}%) dan lolos uji keaktifan.`
+        ? `Wajah pemilik akun terverifikasi cocok (${similarity}%) dan lolos uji keaktifan.`
         : !liveness_passed
-        ? 'Uji keaktifan (kedipan mata) belum terpenuhi.'
-        : `Wajah tidak cocok dengan data acuan (kemiripan ${similarity}%).`,
+        ? 'Uji keaktifan (kedipan/gerak wajah) belum terpenuhi.'
+        : `Wajah tidak cocok dengan pemilik akun (kemiripan ${similarity}%). Gunakan wajah pemilik akun asli!`,
     });
   })
 );
@@ -1804,6 +1819,8 @@ app.get(
   })
 );
 
+const usedFaceVerifyTokens = new Set();
+
 app.post(
   '/api/pengajuan',
   auth,
@@ -1819,9 +1836,60 @@ app.post(
       );
     }
 
+    // 1. WAJIB VERIFIKASI WAJAH PEMILIK AKUN (Otomatis AI + Server, tanpa antri petugas)
+    const faceToken = String(req.body.face_verify_token || '').trim();
+    if (!faceToken) {
+      throw fail(403, 'Verifikasi wajah pemilik akun wajib dilakukan sebelum mengirim pengajuan surat.');
+    }
+    let facePayload;
+    try {
+      facePayload = jwt.verify(faceToken, SECRET);
+    } catch {
+      throw fail(403, 'Sesi verifikasi wajah kedaluwarsa atau tidak valid. Silakan pindai ulang wajah Anda.');
+    }
+    if (
+      facePayload?.purpose !== 'face_verify' ||
+      Number(facePayload?.uid) !== req.user.id ||
+      !facePayload?.jti ||
+      usedFaceVerifyTokens.has(facePayload.jti)
+    ) {
+      throw fail(403, 'Token verifikasi wajah tidak valid atau sudah digunakan. Silakan pindai ulang wajah Anda.');
+    }
+
     const jid = +req.body.jenis_surat_id;
     const [j] = await q('SELECT * FROM jenis_surat WHERE id=? AND aktif=1', [jid]);
     if (!j) throw fail(400, 'Jenis surat tidak valid');
+
+    // 2. ANTI-SPAM PENGAJUAN SURAT WARGA
+    const userPengajuan = await q(
+      'SELECT id, kode, jenis_surat_id, status, created_at FROM pengajuan WHERE user_id = ? ORDER BY id DESC',
+      [req.user.id]
+    );
+    const activeStatuses = ['submitted', 'under_review', 'revision_required', 'pending_approval'];
+    const dupActive = (userPengajuan || []).find(
+      (p) => Number(p.jenis_surat_id) === jid && activeStatuses.includes(p.status)
+    );
+    if (dupActive) {
+      throw fail(
+        429,
+        `Anda masih memiliki pengajuan aktif untuk jenis surat ini (${dupActive.kode}). Tunggu hingga selesai diproses sebelum mengajukan lagi.`
+      );
+    }
+
+    if (userPengajuan && userPengajuan.length > 0 && userPengajuan[0].created_at) {
+      const lastTime = new Date(String(userPengajuan[0].created_at).replace(' ', 'T')).getTime();
+      if (!isNaN(lastTime) && Date.now() - lastTime < 2 * 60 * 1000) {
+        throw fail(429, 'Terlalu cepat! Harap tunggu minimal 2 menit sebelum mengirim pengajuan surat berikutnya.');
+      }
+    }
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const countToday = (userPengajuan || []).filter(
+      (p) => p.created_at && String(p.created_at).slice(0, 10) === todayStr
+    ).length;
+    if (countToday >= 3) {
+      throw fail(429, 'Batas pengajuan harian tercapai (maksimal 3 pengajuan surat per hari untuk mencegah spam).');
+    }
 
     let data;
     try {
@@ -1835,13 +1903,21 @@ app.post(
       if (!String(data[f.name] || '').trim()) throw fail(400, f.label + ' wajib diisi');
     }
 
-    const [w] = await q('SELECT alamat FROM warga WHERE user_id=?', [req.user.id]);
+    const [w] = await q('SELECT alamat, face_descriptor FROM warga WHERE user_id=?', [req.user.id]);
     if (!w?.alamat) throw fail(400, 'Lengkapi profil (alamat dll.) terlebih dahulu di menu Profil');
+    if (!w?.face_descriptor) {
+      throw fail(403, 'Data wajah pemilik akun belum terdaftar. Silakan rekam wajah Anda terlebih dahulu.');
+    }
 
     const miss = (await q('SELECT id,nama FROM persyaratan WHERE jenis_surat_id=?', [jid])).filter(
       (s) => !(req.files || []).some((f) => f.fieldname === 'doc_' + s.id)
     );
     if (miss.length) throw fail(400, 'Dokumen belum lengkap: ' + miss.map((m) => m.nama).join(', '));
+
+    usedFaceVerifyTokens.add(facePayload.jti);
+    if (usedFaceVerifyTokens.size > 5000) {
+      usedFaceVerifyTokens.clear();
+    }
 
     const kode = 'PGJ-' + Date.now().toString(36).toUpperCase();
     const [r] = await db.query(
@@ -1852,7 +1928,7 @@ app.post(
     await saveDocs(req.files || [], r.insertId, jid);
     await notifRole('petugas', `Pengajuan baru ${kode} (${j.nama})`);
     await notif(req.user.id, `Pengajuan ${kode} berhasil dikirim`);
-    await log(req, 'AJUKAN_SURAT', kode);
+    await log(req, 'AJUKAN_SURAT', `${kode} (FaceMatch: ${facePayload.similarity}%)`);
     res.status(201).json({ id: r.insertId, kode });
   })
 );

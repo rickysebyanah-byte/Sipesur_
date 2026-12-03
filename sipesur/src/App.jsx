@@ -3709,12 +3709,17 @@ function Ajukan() {
   const [faceStatus, setFaceStatus] = useState(null);
   const [showFaceVerify, setShowFaceVerify] = useState(false);
   const [faceVerifyRes, setFaceVerifyRes] = useState(null);
+  const [showFaceEnrollInline, setShowFaceEnrollInline] = useState(false);
 
-  useEffect(() => {
+  const loadFace = useCallback(() => {
     if (user?.role === 'warga') {
       api.get('/warga/face-status').then((r) => setFaceStatus(r.data)).catch(() => {});
     }
   }, [user?.role]);
+
+  useEffect(() => {
+    loadFace();
+  }, [loadFace]);
 
   // Warga belum terverifikasi tidak bisa mengajukan surat
   if (user?.role === 'warga' && user?.status_verifikasi !== 'terverifikasi') {
@@ -3727,9 +3732,14 @@ function Ajukan() {
 
   const send = async (e) => {
     e.preventDefault();
+    if (!faceVerifyRes?.verified || !faceVerifyRes?.face_verify_token) {
+      return setM({ t: 'Verifikasi wajah pemilik akun wajib dilakukan terlebih dahulu sebelum mengirim permohonan surat.' });
+    }
+    setM(null);
     const fd = new FormData();
     fd.append('jenis_surat_id', jid);
     fd.append('data_form', JSON.stringify(data));
+    fd.append('face_verify_token', faceVerifyRes.face_verify_token);
     Object.entries(files).forEach(([k, f]) => fd.append(k, f));
     try {
       await api.post('/pengajuan', fd);
@@ -3813,68 +3823,122 @@ function Ajukan() {
           </div>
         )}
 
-        {/* VERIFIKASI WAJAH PEMOHON (JIKA SUDAH TERDAFTAR BIOMETRIK) */}
-        {j && faceStatus?.has_face_descriptor && (
-          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-bold text-[#1a3a5c]">🛡️ Verifikasi Wajah Pemohon (Anti-Joki e-KYC)</div>
-                <div className="text-[11px] text-slate-500">
-                  Pastikan pemohon adalah pemilik akun asli dengan pemindaian wajah cepat
+        {/* WAJIB VERIFIKASI WAJAH PEMILIK AKUN (OTOMATIS AI + SERVER, TANPA PETUGAS) */}
+        {j && faceStatus && (
+          <div className="mt-4 rounded-xl border border-slate-200 border-l-4 border-l-[#c8a84b] bg-slate-50 p-4 space-y-3">
+            {!faceStatus.has_face_descriptor ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-[#1a3a5c]">
+                      🛡️ Pendaftaran Wajah Pemilik Akun (Wajib — Sekali Saja)
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      Akun Anda belum memiliki data wajah acuan. Rekam wajah Anda sekarang agar sistem AI dapat memastikan pengajuan hanya dilakukan oleh pemilik akun (otomatis, tanpa antri petugas).
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowFaceEnrollInline((v) => !v)}
+                    className="btn btn-p text-xs py-1.5 px-3 font-bold"
+                  >
+                    {showFaceEnrollInline ? 'Tutup Kamera' : '📷 Daftarkan Wajah Saya'}
+                  </button>
                 </div>
-              </div>
-              {faceVerifyRes?.verified ? (
-                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
-                  ✓ Terverifikasi ({faceVerifyRes.similarity}%)
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowFaceVerify((v) => !v)}
-                  className="btn btn-o text-xs py-1.5 px-3 font-semibold"
-                >
-                  {showFaceVerify ? 'Tutup Kamera' : '📷 Verifikasi Wajah Sekarang'}
-                </button>
-              )}
-            </div>
 
-            {faceVerifyRes && !faceVerifyRes.verified && (
-              <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-800">
-                {faceVerifyRes.message}
-              </div>
-            )}
+                {showFaceEnrollInline && (
+                  <Suspense fallback={<div className="p-4 text-center text-xs text-slate-400">Memuat kamera…</div>}>
+                    <FaceVerification
+                      mode="enroll"
+                      title="Rekam Wajah Pemilik Akun"
+                      onCancel={() => setShowFaceEnrollInline(false)}
+                      onComplete={async (res) => {
+                        try {
+                          await api.post('/warga/face-enroll', res);
+                          setShowFaceEnrollInline(false);
+                          loadFace();
+                          setM({ ok: 1, t: 'Data wajah acuan berhasil disimpan! Silakan lanjutkan verifikasi wajah di bawah untuk mengirim surat.' });
+                        } catch (err) {
+                          setM({ t: em(err) });
+                        }
+                      }}
+                    />
+                  </Suspense>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-[#1a3a5c]">
+                      🛡️ Verifikasi Wajah Pemilik Akun (Wajib — Otomatis oleh AI)
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Sistem AI mencocokkan wajah Anda langsung dengan data pemilik akun (wajah orang lain otomatis ditolak).
+                    </div>
+                  </div>
+                  {faceVerifyRes?.verified ? (
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
+                      ✓ Pemilik Akun Terverifikasi ({faceVerifyRes.similarity}%)
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowFaceVerify((v) => !v)}
+                      className="btn btn-p text-xs py-1.5 px-3 font-bold"
+                    >
+                      {showFaceVerify ? 'Tutup Kamera' : '📷 Verifikasi Wajah Sekarang'}
+                    </button>
+                  )}
+                </div>
 
-            {showFaceVerify && !faceVerifyRes?.verified && (
-              <Suspense fallback={<div className="p-4 text-center text-xs text-slate-400">Memuat kamera…</div>}>
-                <FaceVerification
-                  mode="verify"
-                  onCancel={() => setShowFaceVerify(false)}
-                  onComplete={async (res) => {
-                    try {
-                      const vr = await api.post('/warga/face-verify', {
-                        live_descriptor: res.face_descriptor,
-                        liveness_passed: res.liveness_passed,
-                        foto_selfie: res.foto_wajah,
-                        konteks: 'pengajuan_surat',
-                      });
-                      setFaceVerifyRes(vr.data);
-                      if (vr.data?.verified) setShowFaceVerify(false);
-                    } catch (err) {
-                      setFaceVerifyRes({ verified: false, message: em(err) });
-                    }
-                  }}
-                />
-              </Suspense>
+                {faceVerifyRes && !faceVerifyRes.verified && (
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-800 font-medium">
+                    ✕ {faceVerifyRes.message}
+                  </div>
+                )}
+
+                {showFaceVerify && !faceVerifyRes?.verified && (
+                  <Suspense fallback={<div className="p-4 text-center text-xs text-slate-400">Memuat kamera…</div>}>
+                    <FaceVerification
+                      mode="verify"
+                      onCancel={() => setShowFaceVerify(false)}
+                      onComplete={async (res) => {
+                        try {
+                          const vr = await api.post('/warga/face-verify', {
+                            live_descriptor: res.face_descriptor,
+                            liveness_passed: res.liveness_passed,
+                            foto_selfie: res.foto_wajah,
+                            konteks: 'pengajuan_surat',
+                          });
+                          setFaceVerifyRes(vr.data);
+                          if (vr.data?.verified) setShowFaceVerify(false);
+                        } catch (err) {
+                          setFaceVerifyRes({ verified: false, message: em(err) });
+                        }
+                      }}
+                    />
+                  </Suspense>
+                )}
+              </>
             )}
           </div>
         )}
 
         <Msg m={m} />
 
-        <div className="mt-5">
-          <button className="btn btn-p py-2.5 px-6 font-bold" disabled={!j}>
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <button
+            className="btn btn-p py-2.5 px-6 font-bold disabled:opacity-50"
+            disabled={!j || !faceVerifyRes?.verified || !faceVerifyRes?.face_verify_token}
+          >
             Kirim Permohonan Surat →
           </button>
+          {j && (!faceVerifyRes?.verified || !faceVerifyRes?.face_verify_token) && (
+            <span className="text-xs text-amber-700 font-medium">
+              ⚠️ Selesaikan verifikasi wajah pemilik akun terlebih dahulu untuk mengaktifkan tombol kirim.
+            </span>
+          )}
         </div>
       </form>
     </Card>

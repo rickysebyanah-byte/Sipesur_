@@ -181,7 +181,7 @@ test('Biometric face enroll and server-side Euclidean verification flow', async 
   const enrollData = await enroll.json();
   assert.equal(enrollData.face_verified, true);
 
-  // Cocokkan dengan vektor identik -> verified: true
+  // Cocokkan dengan vektor identik -> verified: true + face_verify_token
   const verifyOk = await fetch(`${baseUrl}/api/warga/face-verify`, {
     method: 'POST',
     headers: {
@@ -198,8 +198,9 @@ test('Biometric face enroll and server-side Euclidean verification flow', async 
   const okData = await verifyOk.json();
   assert.equal(okData.verified, true);
   assert.equal(okData.similarity, 100);
+  assert.ok(okData.face_verify_token);
 
-  // Cocokkan dengan vektor berbeda jauh -> verified: false
+  // Cocokkan dengan vektor berbeda jauh -> verified: false, tanpa token
   const vecDiff = Array.from({ length: 128 }, () => 0.9);
   const verifyFail = await fetch(`${baseUrl}/api/warga/face-verify`, {
     method: 'POST',
@@ -216,4 +217,16 @@ test('Biometric face enroll and server-side Euclidean verification flow', async 
   assert.equal(verifyFail.status, 200);
   const failData = await verifyFail.json();
   assert.equal(failData.verified, false);
+  assert.equal(failData.face_verify_token, null);
+
+  // Pengajuan tanpa face_verify_token wajib ditolak (403)
+  const noFaceFd = new FormData();
+  noFaceFd.append('jenis_surat_id', '1');
+  noFaceFd.append('data_form', JSON.stringify({ keperluan: 'Tes' }));
+  const noFaceRes = await fetch(`${baseUrl}/api/pengajuan`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: noFaceFd,
+  });
+  assert.equal(noFaceRes.status, 403);
 });
