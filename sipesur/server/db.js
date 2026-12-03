@@ -597,7 +597,7 @@ function executeLocalSql(sql, params = []) {
         u.reset_expires_at = params[1];
       } else if (upper.includes('SET PASSWORD=?')) {
         u.password = params[0];
-        u.must_change_password = 0;
+        u.must_change_password = upper.includes('MUST_CHANGE_PASSWORD=1') ? 1 : 0;
         u.reset_token = null;
         u.reset_expires_at = null;
       }

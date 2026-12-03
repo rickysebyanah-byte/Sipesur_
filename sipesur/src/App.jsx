@@ -6606,9 +6606,9 @@ function Pengguna() {
             }}
           >
             <div className="space-y-1">
-              <h3 className="font-bold text-[#1a3a5c] text-lg">🔑 Reset Kata Sandi</h3>
+              <h3 className="font-bold text-[#1a3a5c] text-lg">🔑 Reset Kata Sandi Kedinasan</h3>
               <p className="text-xs text-slate-600">
-                Tetapkan kata sandi baru untuk akun <strong>{resetTarget.nama}</strong>:
+                Tetapkan kata sandi sementara untuk akun kedinasan <strong>{resetTarget.nama}</strong>. Pengguna akan diminta menggantinya saat login:
               </p>
             </div>
             <Field l="Kata Sandi Baru (Min. 6 Karakter)" req>
@@ -6690,13 +6690,16 @@ function Pengguna() {
                       >
                         {x.aktif ? 'Nonaktifkan' : 'Aktifkan'}
                       </button>
-                      <button
-                        className="btn text-[11px] py-1 px-2.5 font-semibold text-[#1a3a5c] border border-slate-300 hover:bg-slate-100 transition-colors"
-                        onClick={() => { setResetTarget({ id: x.id, nama: x.nama }); setResetPwBaru(''); }}
-                        title="Reset password pengguna ini"
-                      >
-                        🔑 Reset PW
-                      </button>
+                      {x.role !== 'warga' && (
+                        <button
+                          type="button"
+                          className="btn text-[11px] py-1 px-2.5 font-semibold text-[#1a3a5c] border border-slate-300 hover:bg-slate-100 transition-colors"
+                          onClick={() => { setResetTarget({ id: x.id, nama: x.nama }); setResetPwBaru(''); }}
+                          title="Reset password sementara akun kedinasan"
+                        >
+                          🔑 Reset PW
+                        </button>
+                      )}
                       <button
                         className="btn text-[11px] py-1 px-2.5 font-semibold text-rose-700 border border-rose-200 hover:bg-rose-50 hover:border-rose-400 transition-colors"
                         onClick={() => setKonfirmHapus(x.id)}

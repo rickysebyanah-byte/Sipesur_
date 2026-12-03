@@ -1715,11 +1715,14 @@ app.post(
     }
     const [target] = await q('SELECT id, nama, role FROM users WHERE id=?', [id]);
     if (!target) throw fail(404, 'Akun pengguna tidak ditemukan.');
+    if (target.role === 'warga') {
+      throw fail(403, 'Admin IT tidak berhak mereset kata sandi akun warga. Warga dapat mereset kata sandi secara mandiri.');
+    }
 
     const hashed = await bcrypt.hash(newPassword, 10);
-    await q('UPDATE users SET password=?, reset_token=NULL, reset_expires_at=NULL WHERE id=?', [hashed, id]);
+    await q('UPDATE users SET password=?, must_change_password=1, reset_token=NULL, reset_expires_at=NULL WHERE id=?', [hashed, id]);
     await log(req, 'ADMIN_RESET_PASSWORD', `target_id=${id}`);
-    res.json({ message: `Kata sandi akun ${target.nama} berhasil direset.` });
+    res.json({ message: `Kata sandi sementara akun kedinasan ${target.nama} berhasil ditetapkan.` });
   })
 );
 
