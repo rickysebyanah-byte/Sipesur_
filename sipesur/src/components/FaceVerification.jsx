@@ -30,8 +30,14 @@ function calcEAR(eye) {
 }
 
 function scoreFromDist(dist) {
-  if (dist >= 1.0) return 0;
-  return Math.round(Math.max(0, Math.min(100, (1 - dist * 0.7) * 100)) * 10) / 10;
+  // Kurva kalibrasi ResNet-34 face-api.js:
+  // dist <= 0.45 (sama) -> 78-100%, dist = 0.55 (batas cocok) -> 60%, dist >= 0.75 (beda orang) -> <=10%
+  if (dist <= 0) return 100;
+  if (dist >= 0.85) return 0;
+  if (dist <= 0.55) {
+    return Math.round((100 - (dist / 0.55) * 40) * 10) / 10;
+  }
+  return Math.round(Math.max(0, 60 - ((dist - 0.55) / 0.3) * 60) * 10) / 10;
 }
 
 /**

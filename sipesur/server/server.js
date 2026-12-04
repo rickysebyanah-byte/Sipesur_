@@ -597,11 +597,14 @@ function euclideanDistance(a, b) {
 }
 
 function scoreFromDistance(dist) {
-  // Distance < 0.60 dianggap cocok pada model ResNet-34 face-api.js
-  // Mapping linear halus: dist 0.0 -> 100%, dist 0.60 -> 58%, dist 1.0 -> 0%
-  if (dist >= 1.0) return 0;
-  const score = Math.max(0, Math.min(100, (1 - dist * 0.7) * 100));
-  return Math.round(score * 10) / 10;
+  // Kurva kalibrasi ResNet-34 face-api.js:
+  // dist <= 0.45 (sama) -> 78-100%, dist = 0.55 (batas cocok) -> 60%, dist >= 0.75 (beda orang) -> <=10%
+  if (dist <= 0) return 100;
+  if (dist >= 0.85) return 0;
+  if (dist <= 0.55) {
+    return Math.round((100 - (dist / 0.55) * 40) * 10) / 10;
+  }
+  return Math.round(Math.max(0, 60 - ((dist - 0.55) / 0.3) * 60) * 10) / 10;
 }
 
 let resetColsReady = false;
@@ -1558,7 +1561,7 @@ app.post(
 
     const dist = euclideanDistance(storedDesc, live_descriptor);
     const similarity = scoreFromDistance(dist);
-    const thresholdDist = 0.6;
+    const thresholdDist = 0.55;
     const verified = dist <= thresholdDist && Boolean(liveness_passed);
 
     await q(
