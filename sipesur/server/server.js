@@ -845,6 +845,96 @@ app.post(
 );
 
 /**
+ * Langkah 1 Reset Password Warga Tanpa SMTP (Alternatif Biometrik):
+ * Verifikasi NIK + Scan Wajah Pemilik Akun -> terbitkan reset_token sementara.
+ */
+app.post(
+  '/api/auth/verify-warga-face',
+  loginLimit,
+  ah(async (req, res) => {
+    const nik = String(req.body?.nik || '').trim();
+    const liveDescriptor = req.body?.live_descriptor;
+    const livenessPassed = Boolean(req.body?.liveness_passed);
+    const fotoSelfie = req.body?.foto_selfie || null;
+
+    if (!/^\d{16}$/.test(nik)) {
+      throw fail(400, 'NIK wajib diisi tepat 16 digit angka.');
+    }
+    if (!Array.isArray(liveDescriptor) || liveDescriptor.length < 64) {
+      throw fail(400, 'Data biometrik wajah live tidak valid.');
+    }
+
+    await ensureResetColumns();
+    await ensureFaceColumns();
+
+    const [u] = await q(
+      `SELECT u.*, w.nik, w.face_descriptor
+       FROM users u
+       LEFT JOIN warga w ON w.user_id = u.id
+       WHERE u.email = ? OR u.username = ? OR u.nip = ? OR w.nik = ?`,
+      [nik, nik, nik, nik]
+    );
+
+    if (!u || u.role !== 'warga' || !u.aktif) {
+      throw fail(404, 'Akun warga dengan NIK tersebut tidak ditemukan atau sedang nonaktif.');
+    }
+    if (!u.face_descriptor) {
+      throw fail(400, 'Akun ini belum memiliki data wajah acuan. Silakan gunakan metode NIK + No. KK + Tanggal Lahir.');
+    }
+
+    let storedDesc;
+    try {
+      storedDesc = typeof u.face_descriptor === 'string' ? JSON.parse(u.face_descriptor) : u.face_descriptor;
+    } catch {
+      throw fail(500, 'Data wajah acuan tidak valid.');
+    }
+
+    const dist = euclideanDistance(storedDesc, liveDescriptor);
+    const similarity = scoreFromDistance(dist);
+    const verified = dist <= 0.55 && livenessPassed;
+
+    await q(
+      `INSERT INTO verifikasi_wajah(user_id,konteks,foto_selfie,face_match_score,liveness_passed,liveness_method,status,catatan)
+       VALUES(?,?,?,?,?,?,?,?)`,
+      [
+        u.id,
+        'lupa_password',
+        fotoSelfie,
+        similarity,
+        livenessPassed ? 1 : 0,
+        livenessPassed ? 'blink_ear' : 'none',
+        verified ? 'lolos_ai' : 'gagal',
+        `Reset password via wajah: jarak=${dist.toFixed(3)}, kemiripan=${similarity}%`,
+      ]
+    );
+
+    if (!verified) {
+      throw fail(
+        401,
+        !livenessPassed
+          ? 'Uji keaktifan wajah belum lolos. Silakan kedipkan mata/gerakkan wajah sedikit saat memindai.'
+          : `Wajah tidak cocok dengan pemilik akun (kemiripan ${similarity}%). Pastikan Anda adalah pemilik akun asli.`
+      );
+    }
+
+    const resetToken = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    await q('UPDATE users SET reset_token=?, reset_expires_at=? WHERE id=?', [resetToken, expiresAt, u.id]);
+
+    req.user = u;
+    await log(req, 'VERIFY_WARGA_FACE_RESET', `user_id=${u.id}, similarity=${similarity}%`);
+
+    res.json({
+      verified: true,
+      reset_token: resetToken,
+      similarity,
+      nama: u.nama,
+      message: `Wajah pemilik akun terverifikasi (${similarity}%). Silakan buat kata sandi baru Anda.`,
+    });
+  })
+);
+
+/**
  * Langkah 1 Reset Password Warga Tanpa SMTP:
  * Verifikasi NIK + No. KK + Tanggal Lahir terlebih dahulu, lalu terbitkan reset_token sementara.
  */
@@ -880,7 +970,7 @@ app.post(
       throw fail(400, 'Verifikasi gagal: Nomor KK atau Tanggal Lahir tidak sesuai dengan data kependudukan.');
     }
 
-    const token = crypto.randomBytes(12).toString('hex');
+    const token = crypto.randomBytes(8).toString('hex').toUpperCase();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
     await q('UPDATE users SET reset_token=?, reset_expires_at=? WHERE id=?', [token, expiresAt, u.id]);
 

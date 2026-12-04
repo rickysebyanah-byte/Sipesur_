@@ -44,7 +44,7 @@ CREATE TABLE users (
   diverifikasi_at TIMESTAMPTZ,
   must_change_password SMALLINT NOT NULL DEFAULT 0,
   tanda_tangan TEXT,
-  reset_token VARCHAR(20),
+  reset_token VARCHAR(64),
   reset_expires_at TIMESTAMPTZ,
   aktif SMALLINT NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
