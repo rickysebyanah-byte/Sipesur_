@@ -362,3 +362,13 @@ html.a11y-contrast .inp {
   color: #fde047 !important;
   border: 2px solid #fde047 !important;
 }
+
+@keyframes ekyc-scan {
+  0% { transform: translateY(-90px); opacity: 0.25; }
+  50% { transform: translateY(90px); opacity: 0.95; }
+  100% { transform: translateY(-90px); opacity: 0.25; }
+}
+
+.ekyc-scanline {
+  animation: ekyc-scan 2.2s ease-in-out infinite;
+}
