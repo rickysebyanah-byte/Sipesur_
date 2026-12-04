@@ -496,15 +496,15 @@ GRANT EXECUTE ON FUNCTION sipesur_mutate(text, jsonb) TO anon, authenticated, se
 -- ================================================================
 INSERT INTO users (nama,email,username,nip,jabatan,telepon,password,role,status_verifikasi,must_change_password,aktif) VALUES
 ('Admin Kelurahan','admin@sipesur.test','admin','198001012005011001','Administrator Sistem','081234567890',
- '$2a$10$fop9mOwiRNzSlxn31y5Hf.edXRoDUndD9IhVf5OhC8X3215F5QU2W','admin','terverifikasi',0,1),
+ '$2a$10$6tNR96GqwyiMLLn6WzGV1.5RKYVcg9Jrc8RLhl9vziY2GDW/lGvA.','admin','terverifikasi',0,1),
 ('Siti Rohmah, S.AP','petugas@sipesur.test','petugas','198505122010012003','Petugas Pelayanan Administrasi','081234567891',
- '$2a$10$fop9mOwiRNzSlxn31y5Hf.edXRoDUndD9IhVf5OhC8X3215F5QU2W','petugas','terverifikasi',0,1),
+ '$2a$10$6tNR96GqwyiMLLn6WzGV1.5RKYVcg9Jrc8RLhl9vziY2GDW/lGvA.','petugas','terverifikasi',0,1),
 ('Muhammad Iqbal Samosir, S.E., M.A.P.','lurah@sipesur.test','lurah','198506122010011005','Lurah Suka Maju','0823-4123-5734',
- '$2a$10$fop9mOwiRNzSlxn31y5Hf.edXRoDUndD9IhVf5OhC8X3215F5QU2W','lurah','terverifikasi',0,1),
+ '$2a$10$6tNR96GqwyiMLLn6WzGV1.5RKYVcg9Jrc8RLhl9vziY2GDW/lGvA.','lurah','terverifikasi',0,1),
 ('Budi Santoso','warga@sipesur.test','3201010101900001',NULL,NULL,'081200000001',
- '$2a$10$fop9mOwiRNzSlxn31y5Hf.edXRoDUndD9IhVf5OhC8X3215F5QU2W','warga','terverifikasi',0,1),
+ '$2a$10$6tNR96GqwyiMLLn6WzGV1.5RKYVcg9Jrc8RLhl9vziY2GDW/lGvA.','warga','terverifikasi',0,1),
 ('Ahmad Pratama','ahmad.pratama@gmail.com','3201010202950001',NULL,NULL,'081200000002',
- '$2a$10$fop9mOwiRNzSlxn31y5Hf.edXRoDUndD9IhVf5OhC8X3215F5QU2W','warga','menunggu_verifikasi',0,1);
+ '$2a$10$6tNR96GqwyiMLLn6WzGV1.5RKYVcg9Jrc8RLhl9vziY2GDW/lGvA.','warga','menunggu_verifikasi',0,1);
 
 INSERT INTO warga (user_id,nik,no_kk,tempat_lahir,tanggal_lahir,jenis_kelamin,alamat,pekerjaan,telepon)
 SELECT id,'3201010101900001','3201010101900002','Medan','1990-01-01','L',
