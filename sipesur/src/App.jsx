@@ -1997,10 +1997,11 @@ function Verifikasi() {
 
 function LupaPassword() {
   const nav = useNavigate();
-  const [wargaMethod, setWargaMethod] = useState('face'); // 'face' (Scan Wajah) | 'nik_kk' (NIK+KK+TglLahir)
-  const [wargaStep, setWargaStep] = useState(1); // 1: Verifikasi Identitas/Wajah, 2: Buat Password Baru
+  const [wargaStep, setWargaStep] = useState(1); // 1: NIK+KK+TglLahir, 2: Scan Wajah (jika ada), 3: Password Baru
   const [wargaVerifiedName, setWargaVerifiedName] = useState('');
   const [wargaResetToken, setWargaResetToken] = useState('');
+  const [hasFaceData, setHasFaceData] = useState(false);
+  const [faceSim, setFaceSim] = useState(null);
   const [nik, setNik] = useState('');
   const [noKk, setNoKk] = useState('');
   const [tglLahir, setTglLahir] = useState('');
@@ -2021,9 +2022,11 @@ function LupaPassword() {
       });
       setWargaVerifiedName(data.nama || 'Warga');
       setWargaResetToken(data.reset_token);
+      setHasFaceData(Boolean(data.has_face_descriptor));
+      setFaceSim(null);
       setNewPassword('');
       setConfirmPassword('');
-      setWargaStep(2);
+      setWargaStep(data.has_face_descriptor ? 2 : 3);
     } catch (err) {
       setM({ t: em(err) });
     } finally {
@@ -2056,181 +2059,171 @@ function LupaPassword() {
 
   return (
     <Center title="Reset Kata Sandi" subtitle="Pulihkan akses akun SIPESUR Anda">
-      {wargaStep === 1 ? (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-slate-100 border border-slate-200">
-              <button
-                type="button"
-                onClick={() => { setWargaMethod('face'); setM(null); }}
-                className={`py-1.5 px-2 rounded-md text-[11px] font-bold transition-all ${
-                  wargaMethod === 'face' ? 'bg-white text-[#1a3a5c] shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                📷 Scan Wajah Biometrik
-              </button>
-              <button
-                type="button"
-                onClick={() => { setWargaMethod('nik_kk'); setM(null); }}
-                className={`py-1.5 px-2 rounded-md text-[11px] font-bold transition-all ${
-                  wargaMethod === 'nik_kk' ? 'bg-white text-[#1a3a5c] shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                🪪 NIK + No. KK + Tgl Lahir
-              </button>
+      {/* Stepper 3 Langkah */}
+      <div className="grid grid-cols-3 gap-1.5 mb-5 text-[11px]">
+        {[
+          { n: 1, label: 'Data Diri' },
+          { n: 2, label: 'Scan Wajah' },
+          { n: 3, label: 'Sandi Baru' },
+        ].map((s) => {
+          const done = wargaStep > s.n;
+          const active = wargaStep === s.n;
+          return (
+            <div
+              key={s.n}
+              className={`rounded-lg px-2 py-1.5 border font-bold text-center truncate ${
+                done
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                  : active
+                  ? 'bg-[#1a3a5c] border-[#1a3a5c] text-white'
+                  : 'bg-slate-50 border-slate-200 text-slate-400'
+              }`}
+            >
+              {done ? '✓ ' : `${s.n}. `}{s.label}
             </div>
+          );
+        })}
+      </div>
 
-            {wargaMethod === 'face' ? (
-              <div className="space-y-4">
-                <div className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-900 leading-relaxed">
-                  <strong>Langkah 1 dari 2 — Verifikasi Wajah:</strong> Masukkan <b>NIK (16 Digit)</b> Anda lalu pindai wajah pemilik akun melalui kamera.
-                </div>
-                <Field l="NIK (16 Digit)" req>
-                  <input
-                    className="inp font-mono"
-                    placeholder="Contoh: 3201010101900001"
-                    maxLength={16}
-                    required
-                    value={nik}
-                    onChange={(e) => setNik(e.target.value.replace(/\D/g, ''))}
-                  />
-                </Field>
-                {/^\d{16}$/.test(nik) ? (
-                  <Suspense fallback={<div className="p-4 text-center text-xs text-slate-400">Memuat kamera wajah…</div>}>
-                    <FaceVerification
-                      mode="verify"
-                      title="Scan Wajah Pemilik Akun"
-                      onComplete={async (res) => {
-                        setLoading(true);
-                        setM(null);
-                        try {
-                          const { data } = await api.post('/auth/verify-warga-face', {
-                            nik,
-                            live_descriptor: res.face_descriptor,
-                            liveness_passed: res.liveness_passed,
-                            foto_selfie: res.foto_wajah,
-                          });
-                          setWargaVerifiedName(data.nama || 'Warga');
-                          setWargaResetToken(data.reset_token);
-                          setNewPassword('');
-                          setConfirmPassword('');
-                          setWargaStep(2);
-                        } catch (err) {
-                          setM({ t: em(err) });
-                        } finally {
-                          setLoading(false);
-                        }
-                      }}
-                    />
-                  </Suspense>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-500">
-                    Masukkan 16 digit NIK terlebih dahulu untuk membuka pemindaian wajah.
-                  </div>
-                )}
-                <Msg m={m} />
-                <div className="text-center text-xs pt-1 text-slate-500">
-                  Belum pernah rekam wajah? Gunakan tab <b>NIK + No. KK + Tgl Lahir</b> di atas.
-                </div>
-                <div className="text-center text-xs">
-                  <Link to="/login" className="text-[#1a3a5c] font-semibold hover:underline">
-                    ← Kembali ke Halaman Login
-                  </Link>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={verifyWargaIdentity} className="space-y-4">
-                <div className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-900 leading-relaxed">
-                  <strong>Langkah 1 dari 2 — Verifikasi Identitas:</strong> Masukkan <b>NIK</b>, <b>Nomor KK</b>, dan <b>Tanggal Lahir</b> Anda untuk memastikan kepemilikan akun.
-                </div>
-                <Field l="NIK (16 Digit)" req>
-                  <input
-                    className="inp font-mono"
-                    placeholder="Contoh: 3201010101900001"
-                    maxLength={16}
-                    required
-                    value={nik}
-                    onChange={(e) => setNik(e.target.value.replace(/\D/g, ''))}
-                  />
-                </Field>
-                <Field l="Nomor Kartu Keluarga / KK (16 Digit)" req>
-                  <input
-                    className="inp font-mono"
-                    placeholder="16 digit Nomor KK"
-                    maxLength={16}
-                    required
-                    value={noKk}
-                    onChange={(e) => setNoKk(e.target.value.replace(/\D/g, ''))}
-                  />
-                </Field>
-                <Field l="Tanggal Lahir" req>
-                  <input
-                    className="inp"
-                    type="date"
-                    required
-                    value={tglLahir}
-                    onChange={(e) => setTglLahir(e.target.value)}
-                  />
-                </Field>
-                <Msg m={m} />
-                <button className="btn btn-p w-full py-2.5 font-bold" disabled={loading}>
-                  {loading ? 'Memverifikasi data…' : 'Verifikasi Identitas →'}
-                </button>
-                <div className="text-center text-xs pt-1 text-slate-500">
-                  Petugas / Lurah lupa password? Hubungi <b>Admin IT Kelurahan</b>.
-                </div>
-                <div className="text-center text-xs">
-                  <Link to="/login" className="text-[#1a3a5c] font-semibold hover:underline">
-                    ← Kembali ke Halaman Login
-                  </Link>
-                </div>
-              </form>
-            )}
+      {wargaStep === 1 ? (
+        <form onSubmit={verifyWargaIdentity} className="space-y-4">
+          <div className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-900 leading-relaxed">
+            <strong>Langkah 1 — Verifikasi Data Kependudukan:</strong> Masukkan <b>NIK</b>, <b>Nomor KK</b>, dan <b>Tanggal Lahir</b> Anda. Setelah cocok, pemindaian wajah akan terbuka.
           </div>
-        ) : (
-          <form onSubmit={submitWargaReset} className="space-y-4">
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900 leading-relaxed">
-              <strong>✅ Identitas Terverifikasi!</strong> Akun atas nama <b>{wargaVerifiedName}</b>. Silakan buat kata sandi baru Anda di bawah ini.
-            </div>
-            <Field l="Kata Sandi Baru (Minimal 6 karakter)" req>
-              <input
-                className="inp"
-                type="password"
-                minLength={6}
-                required
-                placeholder="Masukkan kata sandi baru"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-              />
-            </Field>
-            <Field l="Konfirmasi Kata Sandi Baru" req>
-              <input
-                className="inp"
-                type="password"
-                minLength={6}
-                required
-                placeholder="Ulangi kata sandi baru"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-              />
-            </Field>
-            <Msg m={m} />
-            <button className="btn btn-p w-full py-2.5 font-bold" disabled={loading}>
-              {loading ? 'Menyimpan kata sandi…' : 'Simpan Kata Sandi Baru'}
+          <Field l="NIK (16 Digit)" req>
+            <input
+              className="inp font-mono"
+              placeholder="Contoh: 3201010101900001"
+              maxLength={16}
+              required
+              value={nik}
+              onChange={(e) => setNik(e.target.value.replace(/\D/g, ''))}
+            />
+          </Field>
+          <Field l="Nomor Kartu Keluarga / KK (16 Digit)" req>
+            <input
+              className="inp font-mono"
+              placeholder="16 digit Nomor KK"
+              maxLength={16}
+              required
+              value={noKk}
+              onChange={(e) => setNoKk(e.target.value.replace(/\D/g, ''))}
+            />
+          </Field>
+          <Field l="Tanggal Lahir" req>
+            <input
+              className="inp"
+              type="date"
+              required
+              value={tglLahir}
+              onChange={(e) => setTglLahir(e.target.value)}
+            />
+          </Field>
+          <Msg m={m} />
+          <button className="btn btn-p w-full py-2.5 font-bold" disabled={loading}>
+            {loading ? 'Memverifikasi data…' : 'Lanjut ke Scan Wajah →'}
+          </button>
+          <div className="text-center text-xs pt-1 text-slate-500">
+            Petugas / Lurah lupa password? Hubungi <b>Admin IT Kelurahan</b>.
+          </div>
+          <div className="text-center text-xs">
+            <Link to="/login" className="text-[#1a3a5c] font-semibold hover:underline">
+              ← Kembali ke Halaman Login
+            </Link>
+          </div>
+        </form>
+      ) : wargaStep === 2 ? (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900 leading-relaxed">
+            <strong>✅ Data Kependudukan Cocok ({wargaVerifiedName})!</strong>
+            <br />
+            <strong>Langkah 2 — Scan Wajah Pemilik Akun:</strong> Pindai wajah Anda melalui kamera untuk membuka halaman buat kata sandi baru.
+          </div>
+          <Suspense fallback={<div className="p-4 text-center text-xs text-slate-400">Memuat kamera wajah…</div>}>
+            <FaceVerification
+              mode="verify"
+              title="Scan Wajah Pemilik Akun"
+              onComplete={async (res) => {
+                setLoading(true);
+                setM(null);
+                try {
+                  const { data } = await api.post('/auth/verify-warga-face', {
+                    nik,
+                    live_descriptor: res.face_descriptor,
+                    liveness_passed: res.liveness_passed,
+                    foto_selfie: res.foto_wajah,
+                  });
+                  setWargaResetToken(data.reset_token);
+                  setFaceSim(data.similarity);
+                  setWargaStep(3);
+                } catch (err) {
+                  setM({ t: em(err) });
+                } finally {
+                  setLoading(false);
+                }
+              }}
+            />
+          </Suspense>
+          <Msg m={m} />
+          <div className="flex items-center justify-between text-xs pt-1">
+            <button
+              type="button"
+              onClick={() => { setWargaStep(1); setM(null); }}
+              className="text-slate-500 hover:underline"
+            >
+              ← Ubah NIK / KK
             </button>
-            <div className="flex items-center justify-between text-xs pt-1">
-              <button
-                type="button"
-                onClick={() => { setWargaStep(1); setM(null); }}
-                className="text-slate-500 hover:underline"
-              >
-                ← Ubah NIK / KK
-              </button>
-              <Link to="/login" className="text-[#1a3a5c] font-semibold hover:underline">
-                Ke Halaman Login
-              </Link>
-            </div>
-          </form>
-        )}
+            <Link to="/login" className="text-[#1a3a5c] font-semibold hover:underline">
+              Ke Halaman Login
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={submitWargaReset} className="space-y-4">
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900 leading-relaxed">
+            <strong>✅ Identitas Terverifikasi!</strong> Akun atas nama <b>{wargaVerifiedName}</b>
+            {hasFaceData && faceSim !== null ? ` (Kecocokan wajah: ${faceSim}%)` : ''}. Silakan buat kata sandi baru Anda di bawah ini.
+          </div>
+          <Field l="Kata Sandi Baru (Minimal 6 karakter)" req>
+            <input
+              className="inp"
+              type="password"
+              minLength={6}
+              required
+              placeholder="Masukkan kata sandi baru"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+          </Field>
+          <Field l="Konfirmasi Kata Sandi Baru" req>
+            <input
+              className="inp"
+              type="password"
+              minLength={6}
+              required
+              placeholder="Ulangi kata sandi baru"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+          </Field>
+          <Msg m={m} />
+          <button className="btn btn-p w-full py-2.5 font-bold" disabled={loading}>
+            {loading ? 'Menyimpan kata sandi…' : 'Simpan Kata Sandi Baru'}
+          </button>
+          <div className="flex items-center justify-between text-xs pt-1">
+            <button
+              type="button"
+              onClick={() => { setWargaStep(1); setM(null); }}
+              className="text-slate-500 hover:underline"
+            >
+              ← Mulai Ulang
+            </button>
+            <Link to="/login" className="text-[#1a3a5c] font-semibold hover:underline">
+              Ke Halaman Login
+            </Link>
+          </div>
+        </form>
+      )}
     </Center>
   );
 }

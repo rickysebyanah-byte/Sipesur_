@@ -861,9 +861,10 @@ app.post(
     }
 
     await ensureResetColumns();
+    await ensureFaceColumns();
 
     const [u] = await q(
-      `SELECT u.*, w.nik, w.no_kk, w.tanggal_lahir
+      `SELECT u.*, w.nik, w.no_kk, w.tanggal_lahir, w.face_descriptor
        FROM users u
        LEFT JOIN warga w ON w.user_id = u.id
        WHERE u.email = ? OR u.username = ? OR u.nip = ? OR w.nik = ?`,
@@ -886,8 +887,11 @@ app.post(
     res.json({
       verified: true,
       nama: u.nama,
+      has_face_descriptor: Boolean(u.face_descriptor),
       reset_token: token,
-      message: 'Identitas kependudukan terverifikasi! Silakan buat kata sandi baru.',
+      message: u.face_descriptor
+        ? 'Data kependudukan cocok! Lanjutkan dengan Scan Wajah pemilik akun.'
+        : 'Identitas kependudukan terverifikasi! Silakan buat kata sandi baru.',
     });
   })
 );
