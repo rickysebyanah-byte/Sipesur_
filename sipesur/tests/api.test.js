@@ -229,4 +229,30 @@ test('Biometric face enroll and server-side Euclidean verification flow', async 
     body: noFaceFd,
   });
   assert.equal(noFaceRes.status, 403);
+
+  // Reset password warga via scan wajah biometrik (vektor sama -> 200 + reset_token, beda -> 401)
+  const faceResetFail = await fetch(`${baseUrl}/api/auth/verify-warga-face`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      nik: '3201010101900001',
+      live_descriptor: vecDiff,
+      liveness_passed: true,
+    }),
+  });
+  assert.equal(faceResetFail.status, 401);
+
+  const faceResetOk = await fetch(`${baseUrl}/api/auth/verify-warga-face`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      nik: '3201010101900001',
+      live_descriptor: vecA,
+      liveness_passed: true,
+    }),
+  });
+  assert.equal(faceResetOk.status, 200);
+  const faceResetData = await faceResetOk.json();
+  assert.equal(faceResetData.verified, true);
+  assert.ok(faceResetData.reset_token);
 });
