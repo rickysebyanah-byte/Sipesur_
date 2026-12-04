@@ -67,14 +67,40 @@ const getMailer = () => {
   });
 };
 
+const isEmailConfigured = () => Boolean(process.env.RESEND_API_KEY || getMailer());
+
 const sendEmailNotification = async (to, subject, html) => {
   if (!to) return { sent: false, reason: 'NO_RECIPIENT' };
+
+  // 1. Prioritaskan Resend HTTP API jika RESEND_API_KEY diisi
+  if (process.env.RESEND_API_KEY) {
+    try {
+      const from = process.env.RESEND_FROM || process.env.SMTP_FROM || 'SIPESUR Kelurahan Suka Maju <onboarding@resend.dev>';
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ from, to: [to], subject, html }),
+      });
+      if (resp.ok) return { sent: true, provider: 'resend' };
+      const errBody = await resp.text().catch(() => '');
+      console.warn('[RESEND] Gagal mengirim email:', resp.status, errBody);
+      return { sent: false, reason: `RESEND_${resp.status}` };
+    } catch (err) {
+      console.warn('[RESEND] Error:', err?.message || err);
+      return { sent: false, reason: err?.message || 'RESEND_ERROR' };
+    }
+  }
+
+  // 2. Fallback ke SMTP Nodemailer
   const transporter = getMailer();
   if (!transporter) return { sent: false, reason: 'SMTP_NOT_CONFIGURED' };
   try {
     const from = process.env.SMTP_FROM || `"SIPESUR Kelurahan Suka Maju" <${process.env.SMTP_USER}>`;
     await transporter.sendMail({ from, to, subject, html });
-    return { sent: true };
+    return { sent: true, provider: 'smtp' };
   } catch (err) {
     console.warn('[SMTP] Gagal mengirim email:', err?.message || err);
     return { sent: false, reason: err?.message || 'SEND_ERROR' };
@@ -83,8 +109,8 @@ const sendEmailNotification = async (to, subject, html) => {
 
 const notif = async (uid, pesan) => {
   const res = await q('INSERT INTO notifikasi(user_id,pesan) VALUES(?,?)', [uid, pesan]);
-  // Kirim notifikasi email otomatis jika SMTP dikonfigurasi & pengguna memiliki email
-  if (getMailer()) {
+  // Kirim notifikasi email otomatis jika Resend/SMTP dikonfigurasi & pengguna memiliki email
+  if (isEmailConfigured()) {
     q('SELECT nama, email FROM users WHERE id=?', [uid])
       .then(([u]) => {
         if (u?.email) {
@@ -542,7 +568,7 @@ app.get('/api/health', (req, res) => {
     ok: true,
     service: 'sipesur-api',
     db_mode: db.isLocalMode() ? 'local' : 'supabase',
-    smtp_configured: Boolean(getMailer()),
+    smtp_configured: isEmailConfigured(),
   });
 });
 
@@ -647,7 +673,7 @@ app.post(
     await q('UPDATE users SET reset_token=?, reset_expires_at=? WHERE id=?', [otp, expiresAt, u.id]);
 
     let smtpSent = false;
-    if (u.email && getMailer()) {
+    if (u.email && isEmailConfigured()) {
       const mailRes = await sendEmailNotification(
         u.email,
         'Kode Reset Kata Sandi — SIPESUR Kelurahan Suka Maju',
