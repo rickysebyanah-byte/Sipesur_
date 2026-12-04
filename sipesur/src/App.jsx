@@ -1997,14 +1997,10 @@ function Verifikasi() {
 
 function LupaPassword() {
   const nav = useNavigate();
-  const [mode, setMode] = useState('warga'); // 'warga' | 'otp'
   const [wargaMethod, setWargaMethod] = useState('face'); // 'face' (Scan Wajah) | 'nik_kk' (NIK+KK+TglLahir)
   const [wargaStep, setWargaStep] = useState(1); // 1: Verifikasi Identitas/Wajah, 2: Buat Password Baru
   const [wargaVerifiedName, setWargaVerifiedName] = useState('');
   const [wargaResetToken, setWargaResetToken] = useState('');
-  const [step, setStep] = useState(1);
-  const [identifier, setIdentifier] = useState('');
-  const [token, setToken] = useState('');
   const [nik, setNik] = useState('');
   const [noKk, setNoKk] = useState('');
   const [tglLahir, setTglLahir] = useState('');
@@ -2012,7 +2008,6 @@ function LupaPassword() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [m, setM] = useState(null);
-  const [devOtp, setDevOtp] = useState(null);
 
   const verifyWargaIdentity = async (e) => {
     e.preventDefault();
@@ -2059,72 +2054,9 @@ function LupaPassword() {
     }
   };
 
-  const requestReset = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setM(null);
-    setDevOtp(null);
-    try {
-      const { data } = await api.post('/auth/forgot-password', { identifier });
-      setM({ ok: 1, t: data.message });
-      if (data.dev_otp) setDevOtp(data.dev_otp);
-      setStep(2);
-    } catch (err) {
-      setM({ t: em(err) });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const submitReset = async (e) => {
-    e.preventDefault();
-    if (newPassword !== confirmPassword) {
-      setM({ t: 'Konfirmasi kata sandi tidak cocok.' });
-      return;
-    }
-    setLoading(true);
-    setM(null);
-    try {
-      const { data } = await api.post('/auth/reset-password', {
-        identifier,
-        token,
-        new_password: newPassword,
-      });
-      setM({ ok: 1, t: data.message });
-      setTimeout(() => nav('/login'), 1600);
-    } catch (err) {
-      setM({ t: em(err) });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
     <Center title="Reset Kata Sandi" subtitle="Pulihkan akses akun SIPESUR Anda">
-      {/* Pilihan Metode Reset */}
-      <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 mb-5">
-        <button
-          type="button"
-          onClick={() => { setMode('warga'); setM(null); }}
-          className={`py-2 px-3 rounded-lg text-xs font-bold transition-all ${
-            mode === 'warga' ? 'bg-[#1a3a5c] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          🪪 Verifikasi Warga (Wajah / NIK)
-        </button>
-        <button
-          type="button"
-          onClick={() => { setMode('otp'); setStep(1); setM(null); }}
-          className={`py-2 px-3 rounded-lg text-xs font-bold transition-all ${
-            mode === 'otp' ? 'bg-[#1a3a5c] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          ✉️ Kode OTP Email
-        </button>
-      </div>
-
-      {mode === 'warga' ? (
-        wargaStep === 1 ? (
+      {wargaStep === 1 ? (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-slate-100 border border-slate-200">
               <button
@@ -2298,78 +2230,7 @@ function LupaPassword() {
               </Link>
             </div>
           </form>
-        )
-      ) : step === 1 ? (
-        <form onSubmit={requestReset} className="space-y-4">
-          <Field l="NIK / NIP / Username / Email" req>
-            <input
-              className="inp"
-              placeholder="Masukkan identitas akun Anda"
-              required
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-            />
-          </Field>
-          <Msg m={m} />
-          <button className="btn btn-p w-full py-2.5 font-bold" disabled={loading}>
-            {loading ? 'Mengirim kode verifikasi…' : 'Kirim Kode Reset Password'}
-          </button>
-          <div className="text-center text-xs pt-2">
-            <Link to="/login" className="text-[#1a3a5c] font-semibold hover:underline">
-              ← Kembali ke Halaman Login
-            </Link>
-          </div>
-        </form>
-      ) : (
-        <form onSubmit={submitReset} className="space-y-4">
-          <Msg m={m} />
-          {devOtp && (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-              Mode Lokal (SMTP belum dikonfigurasi): Kode OTP Anda adalah <strong className="font-mono text-sm">{devOtp}</strong>
-            </div>
-          )}
-          <Field l="Kode Verifikasi (6 Digit)" req>
-            <input
-              className="inp font-mono tracking-widest"
-              placeholder="123456"
-              required
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-            />
-          </Field>
-          <Field l="Kata Sandi Baru (Minimal 6 karakter)" req>
-            <input
-              className="inp"
-              type="password"
-              minLength={6}
-              required
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-            />
-          </Field>
-          <Field l="Konfirmasi Kata Sandi Baru" req>
-            <input
-              className="inp"
-              type="password"
-              minLength={6}
-              required
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-            />
-          </Field>
-          <button className="btn btn-p w-full py-2.5 font-bold" disabled={loading}>
-            {loading ? 'Menyimpan kata sandi…' : 'Simpan Kata Sandi Baru'}
-          </button>
-          <div className="flex items-center justify-between text-xs pt-1">
-            <button type="button" onClick={() => { setStep(1); setM(null); }} className="text-slate-500 hover:underline">
-              Minta kode ulang
-            </button>
-            <Link to="/login" className="text-[#1a3a5c] font-semibold hover:underline">
-              Ke Halaman Login
-            </Link>
-          </div>
-        </form>
-      )}
+        )}
     </Center>
   );
 }
